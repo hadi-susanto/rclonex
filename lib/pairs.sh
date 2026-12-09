@@ -229,6 +229,40 @@ pair_global_valid() {
 }
 
 ##
+# pair_file_keys <pair> <keys_name>
+#
+# Lists the keys a pair file sets itself, without rclonex.conf defaults.
+#
+# Parameters:
+#   pair         Pair ID.
+#   keys_name    Name of the indexed array that receives the keys, in
+#                PAIR_KEYS order.
+#
+# Returns:
+#   1 when the pair ID is invalid or the file does not parse (errors are
+#   logged).
+#
+# shellcheck disable=SC2034 # keys_ref writes to the caller's array
+pair_file_keys() {
+    local pair="$1"
+    local keys_name="$2"
+    local -n keys_ref="$keys_name"
+    local -A keys_values=()
+    local keys_file
+    local keys_key
+
+    keys_ref=()
+    keys_file="$(pair_file "$pair")" || return 1
+    __pair_parse_file "$keys_file" keys_values PAIR_KEYS || return 1
+
+    for keys_key in "${PAIR_KEYS[@]}"; do
+        if [[ -n "${keys_values[$keys_key]+set}" ]]; then
+            keys_ref+=("$keys_key")
+        fi
+    done
+}
+
+##
 # pair_expand_path <value>
 #
 # Expands a leading ~/ or $HOME/ to $HOME/. Nothing else is expanded.

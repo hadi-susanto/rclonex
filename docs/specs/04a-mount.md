@@ -62,7 +62,7 @@ plus `--filter-from F` when `FILTER_FROM` is set. The array never contains
 ## `lib/pairs.sh` addition
 
 `pair_file_keys <pair> <keys_name>` fills an indexed array with the keys the
-pair file itself sets, in file order. Returns 1 when the file does not parse.
+pair file itself sets, in `PAIR_KEYS` order. Returns 1 when the file does not parse.
 
 ## `cmd/mount.sh`
 
