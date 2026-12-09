@@ -59,6 +59,9 @@ a leading `~/` or `$HOME/` becomes `$HOME/`. Nothing else is expanded.
 value is invalid. `pair_load` and `add` both use it, so the rules live in one
 place.
 
+Every value is rejected when it contains a control character, such as a tab
+(it would break `--porcelain` output).
+
 | Key | Rule |
 |---|---|
 | `REMOTE` | `<name>:<path>`. `name` is non-empty, does not start with `-` or a space, and contains no `:` or `/`. `path` may be empty. Whether the remote exists is checked at use time by `rclone.sh` (step 3), not here. |
@@ -79,6 +82,8 @@ place.
 3. Merges in this order: built-in defaults, then `rclonex.conf`, then the
    pair file.
 4. Validates every value and checks that `REMOTE` and `LOCAL` are present.
+   An error names where the value came from: the pair file, `rclonex.conf`,
+   or `default` for a built-in default, never a file that didn't set it.
 5. Fills the associative array with **every** key, including `PAIR` (the ID)
    and empty `SYNC_MODE`/`FILTER_FROM`, so callers are safe under `set -u`.
 
@@ -132,17 +137,26 @@ Follow the Prompt Library section of `lib/AGENTS.md` exactly. In this step:
   Colors follow stdout (`color_code 1`). The header is bold.
 - `--porcelain`: no header, tab-separated, no colors, raw `LOCAL`, the empty
   string for an unset sync mode.
-- A pair that fails to load prints a warning (`[pair] invalid, run 'rclonex
-  check pair'`) and is left out. The command still exits 0.
+- A pair that fails to load prints its errors and a warning (`[pair]
+  invalid, fix it with 'rclonex edit pair'`) and is left out. The command
+  still exits 0. (`check` does not exist until step 3.)
 - With no pairs, log `No pairs configured (see 'rclonex add')` to stderr,
   print nothing on stdout, and exit 0.
 
 ## `cmd/add.sh`
 
-`add <pair> [--remote R] [--local L] [--sync-mode M]`
+`add <pair> [-r|--remote R] [-l|--local L] [-s|--sync-mode M] [-f|--filter-from F]`
 
-Without a TTY, a missing `--sync-mode` is not an error. The pair is written
-without `SYNC_MODE`.
+- `--sync-mode` takes `push`, `pull`, `bisync`, or `none`. `none` is the
+  explicit "no sync mode": nothing is asked and no `SYNC_MODE` is written.
+  An empty value is rejected like a missing one.
+- Without a TTY, a missing `--sync-mode` is not an error. The pair is written
+  without `SYNC_MODE`.
+- `--filter-from` is optional and never asked for. It is validated like the
+  `FILTER_FROM` key (`~/` allowed, then absolute). A missing file is a
+  warning, as for `LOCAL`.
+- `MOUNT_*` keys are not options; set them with `edit` or as defaults in
+  `rclonex.conf`.
 
 Validation (exit 2 on failure):
 - Exactly one positional argument, which must be a valid ID.
@@ -156,8 +170,8 @@ Flow:
 1. On a TTY, prompt for any missing value: `ask_text` for `REMOTE` and
    `LOCAL`, and `ask_choice` for the sync mode with `none`, `push`, `pull`,
    `bisync`. When `--remote`/`--local` are given on a TTY but
-   `--sync-mode` is not, still ask for it. Re-ask on an invalid answer. A
-   cancel returns 1.
+   `--sync-mode` is not, still ask for it (`--sync-mode none` skips it). Re-ask on an invalid answer,
+   with an empty field (the error shows what was wrong). A cancel returns 1.
 2. Write with `pair_write`, then `log_success "Added pair <pair>"`.
 3. Log a warning when `LOCAL` does not exist yet. It is not created here.
 
@@ -176,8 +190,8 @@ Flow:
 5. If the content did not change, log `No changes` and return 0.
 6. Validate the temp file as if it were the pair. Validation therefore takes
    a file path, not only a pair ID: add the private helper
-   `__pair_load_file <file> <pair> <config_name>`, which `pair_load` also
-   uses.
+   `pair_load_file <file> <pair> <config_name>` (public, because a command
+   calls it), which `pair_load` also uses.
 7. Valid: `mv -f` the temp over the pair file, log success, return 0.
 8. Invalid: show the errors and
    `ask_confirm "Edit again?" 1`. Yes goes back to step 4. No discards the
@@ -201,6 +215,9 @@ Each item below is a test case run under the step 1 harness.
 - `add` without a TTY and without `--remote`: exit 2, no file written.
 - `add` an existing pair: exit 1, file unchanged.
 - `add` with `LOCAL=/` or `LOCAL=~`: exit 2.
+- `add` short options `-r/-l/-s/-f` match the long ones; `--sync-mode none`
+  writes no `SYNC_MODE` and is not asked on a TTY; an empty option value
+  is exit 2.
 - `add` round trip: `pair_load` reads back exactly what was written,
   including a value containing `"`.
 - `list` and `list --porcelain` with 0, 1, several and invalid pairs. Check

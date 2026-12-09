@@ -228,7 +228,7 @@ Document every public function right before its declaration, using the root
 
 ```bash
 ##
-# load_pair <pair> <config_name>
+# pair_load <pair> <config_name>
 #
 # Parses a pair file, merges rclonex.conf defaults, and validates the result.
 #
@@ -240,7 +240,7 @@ Document every public function right before its declaration, using the root
 #   1 when the pair file is missing or invalid; errors are logged with
 #   file:line.
 #
-load_pair() {
+pair_load() {
     local pair="$1"
     local config_name="$2"
     local -n config_ref="$config_name"

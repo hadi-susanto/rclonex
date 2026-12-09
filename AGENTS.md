@@ -136,7 +136,7 @@ fi
 Compact guard expressions are allowed when they improve clarity:
 
 ```bash
-load_pair "$pair" config || return $?
+pair_load "$pair" config || return $?
 ```
 
 ## Guard Clauses
@@ -152,7 +152,7 @@ Example:
 Allowed
 
 ```bash
-load_pair "$pair" config || return $?
+pair_load "$pair" config || return $?
 [[ -f "$file" ]] || continue
 __parse_args options args "$@" || return $?
 mkdir -p -- "$dir" || return $?

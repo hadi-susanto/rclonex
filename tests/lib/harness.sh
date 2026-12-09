@@ -147,6 +147,32 @@ run_cmd() {
 }
 
 ##
+# run_tty <input> <command> [arg...]
+#
+# Runs a command on a pseudo-terminal through `script`, typing input into
+# it. The terminal merges stdout and stderr, so everything shown ends up in
+# RUN_STDOUT (carriage returns removed); RUN_STDERR is empty. RUN_STATUS is
+# the command's exit status. Never fails itself.
+#
+# Parameters:
+#   input      Keystrokes to type, such as $'y\n' or $'\004' for Ctrl-D.
+#   command    Command to run, followed by its arguments.
+#
+run_tty() {
+    local input="$1"
+    shift
+
+    local tty_command
+
+    printf -v tty_command '%q ' "$@"
+
+    RUN_STATUS=0
+    RUN_STDERR=""
+    RUN_STDOUT="$(printf '%s' "$input" | SHELL=/bin/bash script -qec "$tty_command" /dev/null 2>&1)" || RUN_STATUS=$?
+    RUN_STDOUT="${RUN_STDOUT//$'\r'/}"
+}
+
+##
 # rclonex_run [arg...]
 #
 # Runs the repo's rclonex entrypoint through run_cmd.

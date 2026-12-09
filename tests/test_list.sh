@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=tests/lib/harness.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
+
+__put() {
+    mkdir -p "$RCLONEX_CONFIG_DIR/pairs.d"
+    printf '%s' "$2" > "$RCLONEX_CONFIG_DIR/pairs.d/$1.conf"
+}
+
+test_no_pairs_prints_hint_on_stderr_only() {
+    rclonex_run list
+
+    assert_status 0
+    assert_eq "" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "No pairs configured"
+}
+
+test_table_shows_pairs_with_header() {
+    __put docs $'REMOTE=onedrive:Documents\nLOCAL=~/Documents\nSYNC_MODE=bisync\n'
+    __put photos $'REMOTE=gdrive:Photos\nLOCAL=/data/photos\n'
+
+    rclonex_run list
+
+    assert_status 0
+    assert_eq "PAIR    REMOTE              LOCAL         SYNC
+docs    onedrive:Documents  ~/Documents   bisync
+photos  gdrive:Photos       /data/photos  -" "$RUN_STDOUT"
+}
+
+test_porcelain_is_tab_separated_raw_and_uncolored() {
+    __put docs $'REMOTE=onedrive:Documents\nLOCAL=~/Documents\nSYNC_MODE=bisync\n'
+    __put photos $'REMOTE=gdrive:Photos\nLOCAL=/data/photos\n'
+    export FORCE_COLOR=1
+
+    rclonex_run list --porcelain
+
+    assert_status 0
+    assert_eq "docs"$'\t'"onedrive:Documents"$'\t'"$HOME/Documents"$'\t'"bisync"$'\n'"photos"$'\t'"gdrive:Photos"$'\t'"/data/photos"$'\t' "$RUN_STDOUT"
+    assert_not_contains "$RUN_STDOUT" $'\e['
+}
+
+test_table_header_is_bold_only_with_colors() {
+    __put docs $'REMOTE=od:\nLOCAL=/data/docs\n'
+    export FORCE_COLOR=1
+
+    rclonex_run list
+
+    assert_contains "$RUN_STDOUT" $'\e[1mPAIR'
+}
+
+test_invalid_pair_is_skipped_with_warning() {
+    __put good $'REMOTE=od:\nLOCAL=/data/good\n'
+    __put bad $'REMOTE=od:\n'
+
+    rclonex_run list --porcelain
+
+    assert_status 0
+    assert_eq "good"$'\t'"od:"$'\t'"/data/good"$'\t' "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "[WARN] [bad] invalid"
+    assert_contains "$RUN_STDERR" "LOCAL is required"
+}
+
+test_arguments_are_rejected() {
+    rclonex_run list docs
+
+    assert_status 2
+    assert_contains "$RUN_STDERR" "list takes no arguments"
+}
+
+test_unknown_option_is_rejected() {
+    rclonex_run list --bogus
+
+    assert_status 2
+}
+
+test_help_forms() {
+    rclonex_run list --help
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "Usage: rclonex list [--porcelain]"
+
+    rclonex_run list help
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "Usage: rclonex list [--porcelain]"
+}
+
+test_list_calls_no_external_tools() {
+    __put docs $'REMOTE=od:\nLOCAL=/data/docs\n'
+
+    rclonex_run list
+
+    assert_no_mock_calls
+}
+
+main() {
+    harness_main
+}
+
+main "$@"

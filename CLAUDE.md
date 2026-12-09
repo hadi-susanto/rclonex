@@ -84,9 +84,9 @@ tests/fixtures/          # fixture test files for the runner's own tests
 | Command | Behavior |
 |---|---|
 | `list [--porcelain]` | Table of pair, remote, local, sync mode, mounted?, service enabled/active. `--porcelain` prints tab-separated rows to stdout with no colors. |
-| `add <pair> [--remote R] [--local L] [--sync-mode M]` | Writes `pairs.d/<pair>.conf`. Prompts for missing values on a TTY, otherwise exits 2. Never overwrites an existing file. |
+| `add <pair> [-r R] [-l L] [-s M] [-f F]` | Writes `pairs.d/<pair>.conf` (`--remote`, `--local`, `--sync-mode push\|pull\|bisync\|none`, `--filter-from`). Prompts for missing values on a TTY, otherwise exits 2. Never overwrites an existing file. `MOUNT_*` keys are set with `edit`. |
 | `remove <pair>` | Deletes the pair file. Refuses while the pair is mounted or has a unit (tell the user to run `service disable` first). Asks for confirmation unless `-y`. |
-| `edit <pair>` | Opens `$VISUAL`, then `$EDITOR`, then `nano`, then `vi`; validates afterwards. Warns that an active service needs `service restart`. |
+| `edit <pair>` | Opens `$VISUAL`, then `$EDITOR`, then `nano`, then `vi` on a temporary copy, and replaces the pair file only when the copy validates (otherwise offers to edit again or discards the change). Warns that an active service needs `service restart`. |
 | `sync <pair>... [--dry-run] [--resync] [-y]` | Checks the remote first. `push` = `rclone sync LOCAL REMOTE`, `pull` = `rclone sync REMOTE LOCAL`, `bisync` = `rclone bisync LOCAL REMOTE`. `push`/`pull` delete files on the destination, so they show the direction and ask for confirmation unless `-y` or `--dry-run`. `--resync` is passed only when the user gives it, never added automatically. |
 | `mount <pair> [--foreground]` | Without `--foreground`, uses rclone `--daemon`. Refuses while the pair's service is active or LOCAL is already a mount point. With `--foreground`, finishes with `exec rclone mount ...` so the process keeps its PID (required for `Type=notify`). |
 | `unmount <pair>` | `fusermount3 -u` (falls back to `fusermount -u`) on LOCAL. Refuses if the pair's service owns the mount (points to `service disable`/`restart`). |
@@ -121,7 +121,7 @@ ${XDG_CONFIG_HOME:-$HOME/.config}/rclonex/
   | Key | Required | Meaning |
   |---|---|---|
   | `REMOTE` | yes | `remote:path`; the remote must exist in `rclone listremotes` |
-  | `LOCAL` | yes | Absolute local directory (sync side or mount point) |
+  | `LOCAL` | yes | Absolute local directory (sync side or mount point). Not `/` and not `$HOME` itself, because a `pull` there would delete user data. |
   | `SYNC_MODE` | for `sync` | `push`, `pull`, or `bisync`; no default |
   | `FILTER_FROM` | no | Path passed as `--filter-from` to sync and mount |
   | `MOUNT_CACHE_MODE` | no | `off`, `minimal`, `writes`, or `full` (default `writes`) |
@@ -217,8 +217,8 @@ The detailed per-branch plan is in `docs/specs/`.
 
 1. `lib/color.sh`, `lib/log.sh`, `rclonex`, `cmd/main.sh`, `cmd/help.sh`
 2. `lib/pairs.sh` (parser and validation), `lib/prompt.sh` with
-   `__prompt-basic.sh`, then `list`, `add`, `remove`, `edit`
+   `__prompt-basic.sh`, then `list`, `add`, `edit`
 3. `lib/rclone.sh`, then `check` and `sync`
-4. `mount`, `unmount`, then `lib/systemd.sh` and `service`
+4. `mount`, `unmount`, then `lib/systemd.sh`, `service`, and `remove`
 5. `install.sh`, `README.md`
 6. `lib/__prompt-whiptail.sh` (no command changes needed)

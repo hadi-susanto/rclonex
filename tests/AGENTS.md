@@ -111,12 +111,12 @@ state files. Do not write a second mock script.
 | `use_lib <name>...` | Export the `RCLONEX_*` paths and source `lib/<name>.sh` to test library functions directly |
 | `run_cmd <cmd>...` | Run with stdin `/dev/null`. Sets `RUN_STDOUT`, `RUN_STDERR`, `RUN_STATUS`. Never fails. |
 | `rclonex_run <args>...` | `run_cmd` on the repo's `rclonex` |
+| `run_tty <input> <cmd>...` | Run on a pseudo-terminal (`script`), typing `input`. Output (stdout and stderr merged) goes to `RUN_STDOUT`, the status to `RUN_STATUS`. |
 | `assert_eq <expected> <actual> [msg]` | Exact equality |
 | `assert_status <n>` | Checks `RUN_STATUS`, and shows the captured output on failure |
 | `assert_contains` / `assert_not_contains <text> <needle> [msg]` | Substring checks |
 | `assert_file` / `assert_no_file <path>` | Existence checks |
 | `assert_mock_log`, `assert_no_mock_calls`, `mock_calls`, `mock_reply` | Mock checks and setup (above) |
 
-TTY behavior is tested through a pseudo-terminal with
-`script -qec "<command>" /dev/null`, never by relying on the terminal running
-the suite.
+TTY behavior is tested through `run_tty`, which uses a pseudo-terminal
+(`script`), never by relying on the terminal running the suite.
