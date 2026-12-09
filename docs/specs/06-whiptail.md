@@ -47,7 +47,9 @@ signatures and return codes as the basic backend.
 - No custom colors. `NEWT_COLORS` from the environment is kept.
 - Titles: `--title rclonex`.
 
-## Behavior checks
+## Tests (`tests/test_prompt_whiptail.sh`)
+
+Each item below is a test case run under the step 1 harness. This branch adds `whiptail` to the sandbox mock list.
 
 - Selection matrix with a mock `whiptail` on `PATH`: forced basic, forced
   whiptail with and without the binary, a bogus value, auto with and without

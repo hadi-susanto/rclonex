@@ -187,7 +187,9 @@ Flow:
 
 Step 4 adds a warning when the pair's service is active.
 
-## Behavior checks
+## Tests (`tests/test_pairs.sh`, `test_prompt.sh`, `test_list.sh`, `test_add.sh`, `test_edit.sh`)
+
+Each item below is a test case run under the step 1 harness.
 
 - Parser fixtures: every line rule above (valid and invalid), a duplicate key,
   an unknown key, an unknown key in `rclonex.conf` (such as `REMOTE`), CRLF, a

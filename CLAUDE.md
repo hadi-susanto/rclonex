@@ -3,7 +3,8 @@
 rclonex is a pure-Bash wrapper around `rclone` that manages named **pairs**
 (a remote path plus a local directory). One pair definition drives syncing
 (`sync`), one-off mounts (`mount`), and permanent mounts as systemd user
-services (`service`). There is no build step or test suite.
+services (`service`). There is no build step. Tests are plain Bash under
+`tests/` and run with `tests/run.sh`.
 
 ## Doc Map
 
@@ -14,7 +15,9 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | `AGENTS.md` | Global Bash rules: strict mode, `main()` structure, guard clauses, blank line before `return`/`exit`, function docs, `1`/`0` booleans, safety, validation |
 | `cmd/AGENTS.md` | `rclonex` router and `cmd/*.sh`: `__parse_args` → help → `__validate_options` → `main`, `CMD` sub-actions, `exec bash` routing, confirmation, exit codes 0/1/2 |
 | `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh` and its backends, no `exit`, results through namerefs |
+| `tests/AGENTS.md` | Test suite: runner, sandbox, mocks, asserts, one file per area, Ctrl+C handling |
 | `README.md` | User docs: install, quick start, config format, commands |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D12) |
 
 Status: new project. This file is the design spec until the code exists. Once a
 part is implemented the source is authoritative: update this file and
@@ -26,8 +29,10 @@ SysKit or Mint Provisioner (no modules, no shared libs, no registry files).
 The general rules are in `AGENTS.md`. Specific to this project:
 
 - rclonex is user-only: no global install and no system units.
-- Validate with `HOME=$(mktemp -d)` (and `XDG_*` unset), with mock `rclone`,
-  `systemctl`, `fusermount3`, and `loginctl` executables first on `PATH`.
+- Validate with `tests/run.sh`. Every test runs in a sandbox: a temp `HOME`
+  with `XDG_*` unset, `RCLONEX_CONFIG_DIR`/`RCLONEX_UNIT_DIR` inside it, and
+  mock `rclone`, `systemctl`, `fusermount3`, `fusermount`, `loginctl`, and
+  `mountpoint` first on `PATH`.
 
 ## Layout
 
@@ -50,6 +55,12 @@ lib/__prompt-whiptail.sh # whiptail dialogs
 lib/rclone.sh            # detection, version, remote existence/reachability
 lib/pairs.sh             # discover/parse/validate pairs.d and rclonex.conf
 lib/systemd.sh           # unit write/remove/state, daemon-reload
+tests/run.sh             # test runner: tests/run.sh [file...]
+tests/lib/harness.sh     # sandbox, asserts, mock helpers (sourced by tests)
+tests/mocks/mock         # generic mock linked as rclone, systemctl, ...
+tests/test_<area>.sh     # one file per area
+tests/fixtures/          # fixture test files for the runner's own tests
+.github/workflows/ci.yml # shellcheck + tests on every push and PR
 ```
 
 ### Entrypoint and dispatch
@@ -176,7 +187,9 @@ Run it from a clone: `./install.sh [--bin-dir DIR] [--force] [--uninstall]`.
 ## Conventions
 
 - Logs go to stderr through `log_info`/`log_warn`/`log_error`/`log_success`.
-  Data (`list`, `--porcelain`, `status`) goes to stdout.
+  Data (`list`, `--porcelain`, `status`) goes to stdout. Log prefixes are all
+  six characters wide: `[INFO]`, `[WARN]`, `[ERR ]`, `[ OK ]`. Only the prefix
+  is colored.
 - Colors respect `NO_COLOR` and `FORCE_COLOR`: stderr's TTY decides colors for
   logs, stdout's TTY decides them for tables.
 - Prompts go through `lib/prompt.sh` (`ask_text`, `ask_confirm`,
@@ -189,13 +202,18 @@ Run it from a clone: `./install.sh [--bin-dir DIR] [--force] [--uninstall]`.
 
 Follow the checklist in `AGENTS.md`. In addition:
 
-- Run `shellcheck -x` from the repo root so `source` paths resolve.
-- Run behavioral checks only in a temp `HOME` with mocked `rclone`,
-  `systemctl`, `fusermount3`, and `loginctl` that log their arguments to a
-  file, then assert on that log.
+- Run `shellcheck -x` (version 0.11.0, the one CI pins) from the repo root so
+  `source` paths resolve.
+- Run `tests/run.sh`. It must pass. New behavior gets tests in
+  `tests/test_<area>.sh`, which assert on the mock call log instead of
+  touching real tools. See `tests/AGENTS.md`.
+- CI (`.github/workflows/ci.yml`) runs `shellcheck -x` and `tests/run.sh`
+  on every push and pull request.
 - Check `README.md` and this file against the change.
 
 ## Suggested implementation order
+
+The detailed per-branch plan is in `docs/specs/`.
 
 1. `lib/color.sh`, `lib/log.sh`, `rclonex`, `cmd/main.sh`, `cmd/help.sh`
 2. `lib/pairs.sh` (parser and validation), `lib/prompt.sh` with

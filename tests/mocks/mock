@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Generic mock, linked into each test sandbox as rclone, systemctl,
+# fusermount3, fusermount, loginctl, and mountpoint.
+#
+# Every call appends "<name> <args quoted with %q>" to $MOCK_LOG. The reply
+# comes from $MOCK_STATE/<name>.<word>.{out,err,status}, where <word> is the
+# first argument that does not start with "-" and contains no "/", falling
+# back to $MOCK_STATE/<name>.{out,err,status}, then to an empty reply with
+# status 0.
+
+__first_word() {
+    local arg
+
+    for arg in "$@"; do
+        if [[ "$arg" != -* && "$arg" != */* && -n "$arg" ]]; then
+            printf '%s' "$arg"
+
+            return 0
+        fi
+    done
+}
+
+__log_call() {
+    local name="$1"
+    shift
+
+    if [[ -z "${MOCK_LOG:-}" ]]; then
+        return 0
+    fi
+
+    {
+        printf '%s' "$name"
+
+        if (( $# > 0 )); then
+            printf ' %q' "$@"
+        fi
+
+        printf '\n'
+    } >> "$MOCK_LOG"
+}
+
+__state_base() {
+    local name="$1"
+    shift
+
+    local state_dir="${MOCK_STATE:-}"
+    local word
+    local base
+
+    if [[ -z "$state_dir" ]]; then
+        return 0
+    fi
+
+    word="$(__first_word "$@")"
+    base="$state_dir/$name.$word"
+
+    if [[ -n "$word" ]] && [[ -e "$base.status" || -e "$base.out" || -e "$base.err" ]]; then
+        printf '%s' "$base"
+
+        return 0
+    fi
+
+    printf '%s' "$state_dir/$name"
+}
+
+main() {
+    local name="${0##*/}"
+    local base
+    local status=0
+
+    __log_call "$name" "$@"
+    base="$(__state_base "$name" "$@")"
+
+    if [[ -z "$base" ]]; then
+        return 0
+    fi
+
+    if [[ -f "$base.out" ]]; then
+        cat -- "$base.out"
+    fi
+
+    if [[ -f "$base.err" ]]; then
+        cat -- "$base.err" >&2
+    fi
+
+    if [[ -f "$base.status" ]]; then
+        read -r status < "$base.status" || true
+    fi
+
+    return "$status"
+}
+
+main "$@"

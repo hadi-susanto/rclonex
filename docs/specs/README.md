@@ -35,15 +35,18 @@ spec into shippable steps and fill in the details it leaves open.
 
 1. `bash -n` passes on every changed script.
 2. `shellcheck -x` passes when run from the repo root.
-3. The behavior checks in the spec pass in an isolated environment:
-   - `HOME=$(mktemp -d)`, `XDG_*` unset, and `RCLONEX_CONFIG_DIR` and
-     `RCLONEX_UNIT_DIR` pointing into the temp dir.
-   - Mock `rclone`, `systemctl`, `fusermount3`, `loginctl`, and from step 4
-     `mountpoint`, first on `PATH`. Each mock logs its arguments to a file,
-     and the checks assert on that log.
-   - No real remote, mount, or systemd change.
-4. `CLAUDE.md` (and `README.md` from step 5) match the new behavior.
-5. The diff has no unrelated changes.
+3. The spec's tests are written in `tests/test_<area>.sh` and
+   `tests/run.sh` passes. The harness from step 1 provides the sandbox:
+   - A temp `HOME` with `XDG_*` unset, and `RCLONEX_CONFIG_DIR` and
+     `RCLONEX_UNIT_DIR` pointing inside it.
+   - Mocks first on `PATH` that log their arguments, which tests assert on.
+   - No real remote, mount, or systemd change. See `tests/AGENTS.md`.
+4. CI is green on the PR.
+5. `CLAUDE.md` (and `README.md` from step 5) match the new behavior.
+6. The diff has no unrelated changes.
+
+Commits within a branch should be small. An intermediate commit may fail the
+checks, but the branch's last commit must pass all of them.
 
 ## Decisions proposed in these specs
 
@@ -57,7 +60,7 @@ that introduces them.
 | D3 | `LOCAL` may not be `/` or `$HOME` itself, because a `pull` there would delete user data. | 02 |
 | D4 | `remove` moves from step 2 to step 4, because it must refuse mounted pairs and pairs with units. | 02, 04 |
 | D5 | A new `lib/fuse.sh` owns finding `fusermount3`/`fusermount`, detecting mount points (`mountpoint -q`), and unmounting. No existing library owns this. | 04 |
-| D6 | `mountpoint` is added to the list of mocked executables. | 04 |
+| D6 | ~~`mountpoint` is added to the list of mocked executables.~~ Resolved: the step 1 harness mocks it from the start. | 01 |
 | D7 | `sync` checks that the remote exists and is reachable before running, and on a `bisync` failure prints a hint about `--resync` without adding it. | 03 |
 | D8 | `mount` creates a missing `LOCAL` the same way `service enable` does. | 04 |
 | D9 | `--resync` on a pair whose mode is not `bisync` is a usage error (exit 2). | 03 |

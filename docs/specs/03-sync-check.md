@@ -112,7 +112,9 @@ Flow:
       `--resync` is never added automatically.
 4. Return 1 if any pair failed.
 
-## Behavior checks
+## Tests (`tests/test_rclone.sh`, `test_check.sh`, `test_sync.sh`)
+
+Each item below is a test case run under the step 1 harness. Extend `tests/mocks/mock` only through its state files.
 
 Use a mock `rclone` that logs its argv, with `listremotes`, `version` and
 `lsf` answers driven by environment variables.
