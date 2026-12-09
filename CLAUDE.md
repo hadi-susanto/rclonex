@@ -202,7 +202,8 @@ Run it from a clone: `./install.sh [--bin-dir DIR] [--force] [--uninstall]`.
 
 Follow the checklist in `AGENTS.md`. In addition:
 
-- Run `shellcheck -x` from the repo root so `source` paths resolve.
+- Run `shellcheck -x` (version 0.11.0, the one CI pins) from the repo root so
+  `source` paths resolve.
 - Run `tests/run.sh`. It must pass. New behavior gets tests in
   `tests/test_<area>.sh`, which assert on the mock call log instead of
   touching real tools. See `tests/AGENTS.md`.
