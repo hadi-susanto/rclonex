@@ -83,7 +83,9 @@ Sections:
 Bash 4.3+ is required for namerefs (`local -n`). The entrypoint does not
 check the version. If it should, add the check here and record it.
 
-## Behavior checks
+## Tests (`tests/test_install.sh`)
+
+Each item below is a test case run under the step 1 harness.
 
 Run everything with a temp `HOME` and `--bin-dir` inside it.
 

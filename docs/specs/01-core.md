@@ -1,8 +1,9 @@
 # 01 — `feature/core`
 
 Adds the skeleton every later step builds on: colors, logging, the entrypoint,
-the router, and help. After this step, `rclonex`, `rclonex help` and
-`rclonex --help` work. No pair commands exist yet.
+the router, help, and the test harness with CI. After this step, `rclonex`,
+`rclonex help` and `rclonex --help` work, and `tests/run.sh` runs the suite.
+No pair commands exist yet.
 
 ## Files
 
@@ -13,6 +14,13 @@ the router, and help. After this step, `rclonex`, `rclonex help` and
 | `rclonex` | new, executable (`chmod +x`) |
 | `cmd/main.sh` | new |
 | `cmd/help.sh` | new |
+| `tests/run.sh` | new, executable: the test runner |
+| `tests/lib/harness.sh` | new: sandbox, asserts, mock helpers |
+| `tests/mocks/mock` | new, executable: generic mock |
+| `tests/fixtures/*.sh` | new: fixture test files for the runner's own tests |
+| `tests/test_*.sh` | new: `color`, `log`, `router`, `help`, `runner` |
+| `tests/AGENTS.md` | new: test rules |
+| `.github/workflows/ci.yml` | new: `shellcheck -x` and `tests/run.sh` |
 
 ## `lib/color.sh`
 
@@ -36,9 +44,10 @@ Guard: `__RCLONEX_LOG_LOADED`. Sources `color.sh`.
 |---|---|---|
 | `log_info <message>...` | `[INFO]` | blue |
 | `log_warn <message>...` | `[WARN]` | yellow |
-| `log_error <message>...` | `[ERROR]` | red |
+| `log_error <message>...` | `[ERR ]` | red |
 | `log_success <message>...` | `[ OK ]` | green |
 
+- All four prefixes are six characters wide, so messages line up.
 - Everything goes to stderr. The color decision uses fd 2.
 - Only the prefix is colored. The message is printed with `printf '%s'`, never
   as the format string, so a `%` in a path is safe.
@@ -101,7 +110,71 @@ main "$@"
 - Keep each command's text in its own private function (`__help_sync`, …)
   selected by an explicit `case`.
 
-## Behavior checks
+## Test harness
+
+Plain Bash with no framework, so the project still needs nothing beyond Bash
+and coreutils. The full rules are in `tests/AGENTS.md`.
+
+### Runner: `tests/run.sh [file...]`
+
+- With no arguments it runs `tests/test_*.sh` in sorted order. With
+  arguments it runs only the given files.
+- Each test file runs as its own `bash` process, in the foreground.
+- It prints `ok`/`FAIL` per test and a summary.
+- Exit status: 0 when every test passes, 1 on any failure, 130 when
+  interrupted.
+- **Ctrl+C stops immediately:**
+  - The runner traps `INT` and `TERM`. On either it sends TERM to the
+    current test file if that is still running, removes its temp root, prints
+    `Interrupted`, and exits 130.
+  - Each test file traps `INT`/`TERM` with `exit 130`.
+  - The terminal delivers SIGINT to the whole foreground process group, so a
+    `sleep` or a mock stops at once as well.
+  - A test file that exits 130 or dies from a signal also stops the run.
+  - An `EXIT` trap always removes the temp root.
+
+### Harness: `tests/lib/harness.sh`
+
+Sourced by each test file, which ends with `main() { harness_main; }` and
+`main "$@"`.
+
+- `harness_main` finds the `test_*` functions with `declare -F` and runs each
+  one in its own subshell with `set -e`. The status is captured with `set +e`
+  around the call, never inside `if` or `||`, because that would silently
+  turn off `set -e` in the subshell.
+- **Sandbox, fresh for every test:**
+  - A temp `HOME`.
+  - `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`
+    and `XDG_RUNTIME_DIR` unset.
+  - `RCLONEX_CONFIG_DIR` and `RCLONEX_UNIT_DIR` inside the sandbox.
+  - `NO_COLOR` and `FORCE_COLOR` unset.
+  - `MOCK_LOG` and `MOCK_STATE` set.
+  - A `bin/` first on `PATH` that links `tests/mocks/mock` as `rclone`,
+    `systemctl`, `fusermount3`, `fusermount`, `loginctl` and `mountpoint`.
+- **Helpers:**
+  - `run_cmd <cmd>...` stores the output in `RUN_STDOUT`/`RUN_STDERR` and the
+    status in `RUN_STATUS`.
+  - `rclonex_run <args>...` calls `run_cmd` with the repo `rclonex`.
+  - `assert_eq`, `assert_status`, `assert_contains`, `assert_not_contains`,
+    `assert_file`, `assert_mock_log`, `assert_no_mock_calls`.
+  - `mock_reply`, `mock_calls`.
+
+### Mock: `tests/mocks/mock`
+
+- It appends one line per call to `$MOCK_LOG`: the name it was called as,
+  then its arguments quoted with `%q`.
+- Its reply comes from `$MOCK_STATE/<name>.<arg1>.{out,err,status}`,
+  falling back to `$MOCK_STATE/<name>.{out,err,status}`, and finally to an
+  empty reply with status 0.
+- Later steps configure the mock through these state files instead of
+  writing new mocks.
+
+### CI: `.github/workflows/ci.yml`
+
+On push and pull request (ubuntu-latest): `shellcheck -x` on every script,
+then `tests/run.sh`.
+
+## Tests (`tests/test_router.sh`, `test_help.sh`, `test_log.sh`, `test_color.sh`, `test_runner.sh`)
 
 | Run | Expect |
 |---|---|
@@ -114,6 +187,10 @@ main "$@"
 | Via a symlink in another directory | Resolves `RCLONEX_ROOT` to the repo |
 | `NO_COLOR=1` / `FORCE_COLOR=1` with stderr piped | No colors / colors in log prefixes |
 | `RCLONEX_LIB=/tmp/evil rclonex` | Still uses the repo `lib/` |
+| `log_*` | Six-character prefixes on stderr, stdout empty, `%s` in a message printed as-is, returns 0 under `set -e` |
+| `color_enabled` | `NO_COLOR` wins over `FORCE_COLOR`; `FORCE_COLOR=0` does not force; otherwise the TTY of the fd decides. An unknown `color_code` name returns 1. |
+| Runner: passing and failing fixtures | exit 0 and exit 1, with the failing test named. Discovery skips `tests/fixtures/`. |
+| Runner: SIGINT or SIGTERM to its process group during a sleeping fixture | exits 130 within 3s, the next fixture never runs, and the temp root is removed |
 
-Also: `bash -n` and `shellcheck -x` on all five files. `cmd/*.sh` do not need
+Also: `bash -n` and `shellcheck -x` on every script. `cmd/*.sh` do not need
 the executable bit.

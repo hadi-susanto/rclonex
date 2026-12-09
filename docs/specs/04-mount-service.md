@@ -171,7 +171,9 @@ All actions return 1 with a clear message when `unit_manager_available` fails
   | Linger | OK when on. When off: WARN if any unit is enabled, INFO otherwise. Always print the `loginctl` hint, never run it. |
   | rclone in the manager's `PATH` | WARN when the directory is missing and any unit exists (D12) |
 
-## Behavior checks
+## Tests (`tests/test_fuse.sh`, `test_systemd.sh`, `test_mount.sh`, `test_unmount.sh`, `test_service.sh`, `test_remove.sh`)
+
+Each item below is a test case run under the step 1 harness, which already mocks every command listed here.
 
 Mocks: `rclone` (argv log; `--daemon` makes the `mountpoint` mock report
 mounted), `mountpoint` (state file), `fusermount3` (argv log, clears the

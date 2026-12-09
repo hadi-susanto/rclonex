@@ -288,6 +288,7 @@ After modifying Bash files:
 
 - Run `bash -n` on every changed Bash script.
 - Run ShellCheck when it is available.
-- Use safe mocks or temporary directories for behavioral tests.
+- Run `tests/run.sh` and add tests for new behavior (see `tests/AGENTS.md`).
+  The runner's sandbox provides the mocks and temporary directories.
 - Do not perform real syncs, mounts, or systemd changes as part of routine validation.
 - Review the final diff for unrelated changes.
