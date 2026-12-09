@@ -176,8 +176,8 @@ Flow:
 5. If the content did not change, log `No changes` and return 0.
 6. Validate the temp file as if it were the pair. Validation therefore takes
    a file path, not only a pair ID: add the private helper
-   `__pair_load_file <file> <pair> <config_name>`, which `pair_load` also
-   uses.
+   `pair_load_file <file> <pair> <config_name>` (public, because a command
+   calls it), which `pair_load` also uses.
 7. Valid: `mv -f` the temp over the pair file, log success, return 0.
 8. Invalid: show the errors and
    `ask_confirm "Edit again?" 1`. Yes goes back to step 4. No discards the

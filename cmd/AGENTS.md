@@ -341,7 +341,7 @@ command needs it, instead of copying it.
 Preserve a called function's status when the difference matters:
 
 ```bash
-load_pair "$pair" pair_config || return $?
+pair_load "$pair" pair_config || return $?
 ```
 
 Translate a status only when the command API defines a different result:
@@ -468,7 +468,7 @@ __run_for_pair() {
     local -n options_ref="$options_name"
     local -A config=()
 
-    load_pair "$pair" config || return $?
+    pair_load "$pair" config || return $?
     ...
 }
 

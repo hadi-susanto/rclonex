@@ -1,7 +1,7 @@
 # Implementation Specs
 
 One spec per feature branch. Each branch is opened as a PR against `main` and
-merged by the maintainer with a merge commit. `CLAUDE.md` stays the product
+squash-merged by the maintainer. `CLAUDE.md` stays the product
 spec and the `AGENTS.md` files stay the coding rules. These files only cut that
 spec into shippable steps and fill in the details it leaves open.
 
@@ -51,14 +51,14 @@ checks, but the branch's last commit must pass all of them.
 ## Decisions proposed in these specs
 
 These choices go beyond `CLAUDE.md`. Confirm or change them before the branch
-that introduces them.
+that introduces them. Confirmed ones are marked.
 
 | # | Decision | Spec |
 |---|---|---|
-| D1 | Public pair functions follow the `pair_*` prefix rule: `pair_load`, not `load_pair` as in the `AGENTS.md` examples. The examples are updated to match. | 02 |
-| D2 | `edit` edits a temporary copy and replaces the pair file only after the copy validates, so a broken edit never lands. | 02 |
-| D3 | `LOCAL` may not be `/` or `$HOME` itself, because a `pull` there would delete user data. | 02 |
-| D4 | `remove` moves from step 2 to step 4, because it must refuse mounted pairs and pairs with units. | 02, 04 |
+| D1 | **Confirmed.** Public pair functions follow the `pair_*` prefix rule: `pair_load`, not `load_pair` as in the `AGENTS.md` examples. The examples are updated to match. | 02 |
+| D2 | **Confirmed.** `edit` edits a temporary copy and replaces the pair file only after the copy validates, so a broken edit never lands. | 02 |
+| D3 | **Confirmed.** `LOCAL` may not be `/` or `$HOME` itself, because a `pull` there would delete user data. | 02 |
+| D4 | **Confirmed.** `remove` moves from step 2 to step 4, because it must refuse mounted pairs and pairs with units. | 02, 04 |
 | D5 | A new `lib/fuse.sh` owns finding `fusermount3`/`fusermount`, detecting mount points (`mountpoint -q`), and unmounting. No existing library owns this. | 04 |
 | D6 | ~~`mountpoint` is added to the list of mocked executables.~~ Resolved: the step 1 harness mocks it from the start. | 01 |
 | D7 | `sync` checks that the remote exists and is reachable before running, and on a `bisync` failure prints a hint about `--resync` without adding it. | 03 |
