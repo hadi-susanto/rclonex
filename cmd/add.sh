@@ -134,10 +134,11 @@ __ask_value() {
     local prompt="$2"
     local result_name="$3"
     local -n ask_value_ref="$result_name"
-    local answer=""
+    local answer
 
     while true; do
-        ask_text "$prompt" "$answer" answer || return $?
+        answer=""
+        ask_text "$prompt" "" answer || return $?
 
         if [[ -n "$answer" ]] && __validate_value "$key" "$answer"; then
             ask_value_ref="$answer"

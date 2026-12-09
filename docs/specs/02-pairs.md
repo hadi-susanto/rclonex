@@ -59,6 +59,9 @@ a leading `~/` or `$HOME/` becomes `$HOME/`. Nothing else is expanded.
 value is invalid. `pair_load` and `add` both use it, so the rules live in one
 place.
 
+Every value is rejected when it contains a control character, such as a tab
+(it would break `--porcelain` output).
+
 | Key | Rule |
 |---|---|
 | `REMOTE` | `<name>:<path>`. `name` is non-empty, does not start with `-` or a space, and contains no `:` or `/`. `path` may be empty. Whether the remote exists is checked at use time by `rclone.sh` (step 3), not here. |
@@ -132,8 +135,9 @@ Follow the Prompt Library section of `lib/AGENTS.md` exactly. In this step:
   Colors follow stdout (`color_code 1`). The header is bold.
 - `--porcelain`: no header, tab-separated, no colors, raw `LOCAL`, the empty
   string for an unset sync mode.
-- A pair that fails to load prints a warning (`[pair] invalid, run 'rclonex
-  check pair'`) and is left out. The command still exits 0.
+- A pair that fails to load prints its errors and a warning (`[pair]
+  invalid, fix it with 'rclonex edit pair'`) and is left out. The command
+  still exits 0. (`check` does not exist until step 3.)
 - With no pairs, log `No pairs configured (see 'rclonex add')` to stderr,
   print nothing on stdout, and exit 0.
 
@@ -156,8 +160,8 @@ Flow:
 1. On a TTY, prompt for any missing value: `ask_text` for `REMOTE` and
    `LOCAL`, and `ask_choice` for the sync mode with `none`, `push`, `pull`,
    `bisync`. When `--remote`/`--local` are given on a TTY but
-   `--sync-mode` is not, still ask for it. Re-ask on an invalid answer. A
-   cancel returns 1.
+   `--sync-mode` is not, still ask for it. Re-ask on an invalid answer,
+   with an empty field (the error shows what was wrong). A cancel returns 1.
 2. Write with `pair_write`, then `log_success "Added pair <pair>"`.
 3. Log a warning when `LOCAL` does not exist yet. It is not created here.
 

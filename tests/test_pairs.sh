@@ -1,0 +1,376 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=tests/lib/harness.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
+
+# Writes pairs.d/<name> with the given content (printf %s, no newline added).
+__put() {
+    local name="$1"
+    local content="$2"
+
+    mkdir -p "$RCLONEX_CONFIG_DIR/pairs.d"
+    printf '%s' "$content" > "$RCLONEX_CONFIG_DIR/pairs.d/$name"
+}
+
+__put_global() {
+    mkdir -p "$RCLONEX_CONFIG_DIR"
+    printf '%s' "$1" > "$RCLONEX_CONFIG_DIR/rclonex.conf"
+}
+
+# --- paths and IDs ---------------------------------------------------------
+
+test_config_dir_prefers_override_then_xdg_then_home() {
+    use_lib pairs
+
+    assert_eq "$RCLONEX_CONFIG_DIR" "$(pair_config_dir)"
+
+    unset RCLONEX_CONFIG_DIR
+    export XDG_CONFIG_HOME="$SANDBOX/xdg"
+    assert_eq "$SANDBOX/xdg/rclonex" "$(pair_config_dir)"
+
+    unset XDG_CONFIG_HOME
+    assert_eq "$HOME/.config/rclonex" "$(pair_config_dir)"
+}
+
+test_valid_ids() {
+    local id
+
+    use_lib pairs
+
+    for id in a docs Docs-2 my_pair 9lives; do
+        run_cmd pair_valid_id "$id"
+        assert_status 0
+    done
+
+    for id in "" -docs _docs "my pair" docs.conf "a/b" ".hidden"; do
+        run_cmd pair_valid_id "$id"
+        assert_status 1
+    done
+}
+
+test_pair_file_rejects_invalid_id() {
+    use_lib pairs
+
+    assert_eq "$RCLONEX_CONFIG_DIR/pairs.d/docs.conf" "$(pair_file docs)"
+
+    run_cmd pair_file "../etc"
+    assert_status 1
+}
+
+test_list_returns_only_loadable_pair_files_sorted() {
+    local -a ids=()
+
+    use_lib pairs
+    __put b.conf ""
+    __put a.conf ""
+    __put .hidden.conf ""
+    __put x.conf.disabled ""
+    __put "bad id.conf" ""
+    __put notes.txt ""
+    mkdir -p "$RCLONEX_CONFIG_DIR/pairs.d/dir.conf"
+    ln -s "$RCLONEX_CONFIG_DIR/pairs.d/a.conf" "$RCLONEX_CONFIG_DIR/pairs.d/link.conf"
+
+    pair_list ids
+
+    assert_eq "a b" "${ids[*]}"
+}
+
+test_list_without_pairs_dir_is_empty() {
+    local -a ids=(stale)
+
+    use_lib pairs
+    pair_list ids
+
+    assert_eq 0 "${#ids[@]}"
+}
+
+test_exists_requires_regular_non_symlink_file() {
+    use_lib pairs
+    __put real.conf ""
+    ln -s "$RCLONEX_CONFIG_DIR/pairs.d/real.conf" "$RCLONEX_CONFIG_DIR/pairs.d/link.conf"
+
+    run_cmd pair_exists real
+    assert_status 0
+
+    run_cmd pair_exists link
+    assert_status 1
+
+    run_cmd pair_exists missing
+    assert_status 1
+}
+
+# --- parsing and loading ---------------------------------------------------
+
+test_load_accepts_every_line_form() {
+    local -A config=()
+
+    use_lib pairs
+    __put docs.conf $'# comment\n\n   # indented comment\nREMOTE=onedrive:My Docs\nLOCAL="/data/My Docs"\nSYNC_MODE=\'bisync\'   \nFILTER_FROM="/f/a\'b"\nMOUNT_CACHE_MAX_SIZE=500M'
+
+    pair_load docs config
+
+    assert_eq docs "${config[PAIR]}"
+    assert_eq "onedrive:My Docs" "${config[REMOTE]}"
+    assert_eq "/data/My Docs" "${config[LOCAL]}"
+    assert_eq bisync "${config[SYNC_MODE]}"
+    assert_eq "/f/a'b" "${config[FILTER_FROM]}"
+    assert_eq 500M "${config[MOUNT_CACHE_MAX_SIZE]}"
+}
+
+test_load_fills_defaults_and_empty_keys() {
+    local -A config=()
+
+    use_lib pairs
+    __put docs.conf $'REMOTE=od:\nLOCAL=/data/docs\n'
+
+    pair_load docs config
+
+    assert_eq "" "${config[SYNC_MODE]}"
+    assert_eq "" "${config[FILTER_FROM]}"
+    assert_eq writes "${config[MOUNT_CACHE_MODE]}"
+    assert_eq "$HOME/.cache/rclone" "${config[MOUNT_CACHE_DIR]}"
+    assert_eq 1G "${config[MOUNT_CACHE_MAX_SIZE]}"
+    assert_eq 720h "${config[MOUNT_CACHE_MAX_AGE]}"
+}
+
+test_global_defaults_apply_and_pair_values_win() {
+    local -A config=()
+
+    use_lib pairs
+    __put_global $'MOUNT_CACHE_MODE=full\nMOUNT_CACHE_MAX_AGE=30d\n'
+    __put docs.conf $'REMOTE=od:\nLOCAL=/data/docs\nMOUNT_CACHE_MODE=minimal\n'
+
+    pair_load docs config
+
+    assert_eq minimal "${config[MOUNT_CACHE_MODE]}"
+    assert_eq 30d "${config[MOUNT_CACHE_MAX_AGE]}"
+}
+
+test_global_file_rejects_pair_only_keys() {
+    local -A config=()
+
+    use_lib pairs
+    __put_global $'REMOTE=od:\n'
+    __put docs.conf $'REMOTE=od:\nLOCAL=/data/docs\n'
+
+    run_cmd pair_load docs config
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "rclonex.conf:1: unknown key REMOTE"
+}
+
+test_home_prefixes_are_expanded_in_path_keys_only() {
+    local -A config=()
+
+    use_lib pairs
+    __put docs.conf $'REMOTE=od:~/x\nLOCAL=~/Documents/\nFILTER_FROM=$HOME/filters.txt\nMOUNT_CACHE_DIR=~/cache\n'
+
+    pair_load docs config
+
+    assert_eq "od:~/x" "${config[REMOTE]}"
+    assert_eq "$HOME/Documents" "${config[LOCAL]}"
+    assert_eq "$HOME/filters.txt" "${config[FILTER_FROM]}"
+    assert_eq "$HOME/cache" "${config[MOUNT_CACHE_DIR]}"
+}
+
+test_other_variables_are_not_expanded() {
+    local -A config=()
+
+    use_lib pairs
+    __put docs.conf $'REMOTE=od:\nLOCAL=$OTHER/docs\n'
+
+    run_cmd pair_load docs config
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "LOCAL must be an absolute path"
+}
+
+test_last_line_without_newline_is_read() {
+    local -A config=()
+
+    use_lib pairs
+    __put docs.conf $'REMOTE=od:\nLOCAL=/data/docs'
+
+    pair_load docs config
+
+    assert_eq /data/docs "${config[LOCAL]}"
+}
+
+test_every_parse_error_is_reported_with_file_and_line() {
+    local -A config=()
+    local file
+
+    use_lib pairs
+    __put docs.conf $'REMOTE=od:\nnot a pair line\nLOCAL= /data\nBOGUS=1\nREMOTE=again\nSYNC_MODE="push\nlower=1\n'
+    file="$RCLONEX_CONFIG_DIR/pairs.d/docs.conf"
+
+    run_cmd pair_load docs config
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "$file:2: malformed line"
+    assert_contains "$RUN_STDERR" "$file:3: whitespace after ="
+    assert_contains "$RUN_STDERR" "$file:4: unknown key BOGUS"
+    assert_contains "$RUN_STDERR" "$file:5: duplicate key REMOTE"
+    assert_contains "$RUN_STDERR" "$file:6: SYNC_MODE has an unterminated"
+    assert_contains "$RUN_STDERR" "$file:7: malformed line"
+}
+
+test_crlf_is_rejected() {
+    local -A config=()
+
+    use_lib pairs
+    __put docs.conf $'REMOTE=od:\r\nLOCAL=/data/docs\r\n'
+
+    run_cmd pair_load docs config
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "docs.conf:1: carriage return"
+}
+
+test_required_keys_are_reported() {
+    local -A config=()
+
+    use_lib pairs
+    __put docs.conf $'SYNC_MODE=push\n'
+
+    run_cmd pair_load docs config
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "REMOTE is required"
+    assert_contains "$RUN_STDERR" "LOCAL is required"
+}
+
+test_invalid_values_are_reported() {
+    local -A config=()
+
+    use_lib pairs
+    __put docs.conf $'REMOTE=noremote\nLOCAL=relative/path\nSYNC_MODE=mirror\nMOUNT_CACHE_MODE=all\nMOUNT_CACHE_MAX_SIZE=lots\nMOUNT_CACHE_MAX_AGE=forever\nFILTER_FROM=filters.txt\n'
+
+    run_cmd pair_load docs config
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "REMOTE must be <remote>:<path>"
+    assert_contains "$RUN_STDERR" "LOCAL must be an absolute path"
+    assert_contains "$RUN_STDERR" "SYNC_MODE must be push, pull, or bisync"
+    assert_contains "$RUN_STDERR" "MOUNT_CACHE_MODE must be off"
+    assert_contains "$RUN_STDERR" "MOUNT_CACHE_MAX_SIZE must be a size"
+    assert_contains "$RUN_STDERR" "MOUNT_CACHE_MAX_AGE must be a duration"
+    assert_contains "$RUN_STDERR" "FILTER_FROM must be an absolute path"
+}
+
+test_local_may_not_be_root_or_home() {
+    local value
+
+    use_lib pairs
+
+    for value in / // "$HOME" "$HOME/"; do
+        run_cmd pair_validate_value LOCAL "$value"
+        assert_status 1
+    done
+
+    run_cmd pair_validate_value LOCAL "$HOME/Documents"
+    assert_status 0
+}
+
+test_control_characters_are_rejected() {
+    use_lib pairs
+
+    run_cmd pair_validate_value LOCAL $'/data/a\tb'
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "control character"
+}
+
+test_valid_sizes_and_durations() {
+    local value
+
+    use_lib pairs
+
+    for value in off 1G 500M 1.5G 10; do
+        run_cmd pair_validate_value MOUNT_CACHE_MAX_SIZE "$value"
+        assert_status 0
+    done
+
+    for value in 720h 30d 1h30m 1.5h 1w 6M 1y 500ms; do
+        run_cmd pair_validate_value MOUNT_CACHE_MAX_AGE "$value"
+        assert_status 0
+    done
+}
+
+# --- writing ---------------------------------------------------------------
+
+test_write_round_trips_through_load() {
+    # shellcheck disable=SC2088 # a literal ~/ is written to the file
+    local -A input=(
+        [REMOTE]="onedrive:My Docs"
+        [LOCAL]="~/Docs"
+        [SYNC_MODE]="push"
+        [FILTER_FROM]='/f/say "hi"'
+    )
+    local -A config=()
+    local file
+
+    use_lib pairs
+
+    file="$(pair_write docs input)"
+    pair_load docs config
+
+    assert_eq "$RCLONEX_CONFIG_DIR/pairs.d/docs.conf" "$file"
+    assert_eq "onedrive:My Docs" "${config[REMOTE]}"
+    assert_eq "$HOME/Docs" "${config[LOCAL]}"
+    assert_eq push "${config[SYNC_MODE]}"
+    assert_eq '/f/say "hi"' "${config[FILTER_FROM]}"
+    assert_contains "$(cat "$file")" 'LOCAL="~/Docs"'
+    assert_contains "$(cat "$file")" "FILTER_FROM='/f/say \"hi\"'"
+}
+
+test_write_never_overwrites() {
+    local -A input=([REMOTE]="od:" [LOCAL]="/data/new")
+
+    use_lib pairs
+    __put docs.conf "original"
+
+    run_cmd pair_write docs input
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "Pair already exists: docs"
+    assert_eq "original" "$(cat "$RCLONEX_CONFIG_DIR/pairs.d/docs.conf")"
+}
+
+test_write_rejects_both_quote_kinds() {
+    local -A input=([REMOTE]="od:" [LOCAL]="/data/a'b\"c")
+
+    use_lib pairs
+
+    run_cmd pair_write docs input
+
+    assert_status 1
+    assert_no_file "$RCLONEX_CONFIG_DIR/pairs.d/docs.conf"
+}
+
+test_write_leaves_no_temp_files() {
+    local -A input=([REMOTE]="od:" [LOCAL]="/data/docs")
+
+    use_lib pairs
+
+    pair_write docs input >/dev/null
+    run_cmd pair_write docs input
+
+    assert_eq "docs.conf" "$(ls -A "$RCLONEX_CONFIG_DIR/pairs.d")"
+}
+
+test_library_never_sources_or_evals_config() {
+    local found
+
+    # shellcheck disable=SC2016 # the pattern matches a literal $RCLONEX_LIB
+    found="$(grep -nE '(^|[[:space:];])(source|\.|eval)[[:space:]]' "$RCLONEX_REPO_DIR/lib/pairs.sh" | grep -v 'source "\$RCLONEX_LIB/log.sh"' || true)"
+
+    assert_eq "" "$found" "pairs.sh must not source or eval anything but its libraries"
+}
+
+main() {
+    harness_main
+}
+
+main "$@"
