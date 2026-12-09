@@ -6,6 +6,7 @@ source "$RCLONEX_LIB/log.sh"
 
 # Stores the requested help topic in options[TOPIC]: empty for the overview,
 # otherwise a command name. -h/--help select the help command's own section.
+# shellcheck disable=SC2034,SC2178 # namerefs write to the caller's arrays
 __parse_args() {
     local options_name="$1"
     local args_name="$2"
@@ -44,6 +45,7 @@ __parse_args() {
     fi
 }
 
+# shellcheck disable=SC2034,SC2178 # namerefs write to the caller's arrays
 __validate_options() {
     local args_name="$2"
     local -n args_ref="$args_name"
@@ -97,6 +99,7 @@ Examples:
 EOF
 }
 
+# shellcheck disable=SC2034 # args is filled and read through namerefs
 main() {
     local -A options=()
     local -a args=()

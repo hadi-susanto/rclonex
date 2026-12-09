@@ -6,6 +6,7 @@ source "$RCLONEX_LIB/log.sh"
 
 # Stores the command in options[CMD] (default: help) and every argument after
 # it, unchanged, in args. Only -h/--help may appear before the command.
+# shellcheck disable=SC2034,SC2178 # namerefs write to the caller's arrays
 __parse_args() {
     local options_name="$1"
     local args_name="$2"

@@ -287,7 +287,10 @@ main "$@"
 After modifying Bash files:
 
 - Run `bash -n` on every changed Bash script.
-- Run ShellCheck when it is available.
+- Run ShellCheck when it is available. ShellCheck cannot follow namerefs: put
+  `# shellcheck disable=SC2034,SC2178` with a reason directly above a function
+  that writes through a nameref (or whose array is only used through one),
+  never as a file-wide or `.shellcheckrc` disable.
 - Run `tests/run.sh` and add tests for new behavior (see `tests/AGENTS.md`).
   The runner's sandbox provides the mocks and temporary directories.
 - Do not perform real syncs, mounts, or systemd changes as part of routine validation.

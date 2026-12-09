@@ -6,7 +6,7 @@ fi
 
 readonly __RCLONEX_COLOR_LOADED=1
 
-readonly -A __RCLONEX_COLOR_CODES=(
+declare -grA __RCLONEX_COLOR_CODES=(
     [red]=$'\e[31m'
     [green]=$'\e[32m'
     [yellow]=$'\e[33m'
