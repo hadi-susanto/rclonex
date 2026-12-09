@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=tests/lib/harness.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
+
+test_available_follows_path() {
+    use_lib rclone
+
+    rclone_available
+
+    mock_missing rclone
+    run_cmd rclone_available
+    assert_status 1
+}
+
+test_version_is_read_from_first_line() {
+    local version=""
+
+    use_lib rclone
+    mock_reply rclone.version 0 $'rclone v1.68.2\n- os/version: test\n'
+
+    rclone_version version
+
+    assert_eq 1.68.2 "$version"
+}
+
+test_version_fails_on_unknown_output_or_missing_rclone() {
+    local version="unchanged"
+
+    use_lib rclone
+    mock_reply rclone.version 0 "something else"
+
+    run_cmd rclone_version version
+    assert_status 1
+
+    mock_reply rclone.version 1 ""
+    run_cmd rclone_version version
+    assert_status 1
+
+    mock_missing rclone
+    run_cmd rclone_version version
+    assert_status 1
+    assert_eq unchanged "$version"
+}
+
+test_remote_name_is_the_part_before_the_first_colon() {
+    use_lib rclone
+
+    assert_eq onedrive "$(rclone_remote_name "onedrive:Documents/a:b")"
+    assert_eq od "$(rclone_remote_name "od:")"
+}
+
+test_remote_exists_matches_whole_names_and_lists_once() {
+    use_lib rclone
+    mock_reply rclone.listremotes 0 $'od:\ngdrive:\n'
+
+    rclone_remote_exists "od:Documents"
+    rclone_remote_exists "gdrive:"
+
+    run_cmd rclone_remote_exists "o:x"
+    assert_status 1
+
+    run_cmd rclone_remote_exists "odx:"
+    assert_status 1
+
+    # run_cmd runs in a subshell, so only the two direct calls share the cache.
+    assert_eq 1 "$(mock_calls rclone | grep -c listremotes)" "listremotes ran more than once"
+}
+
+test_remote_exists_returns_2_when_listing_fails() {
+    use_lib rclone
+    mock_reply rclone.listremotes 1 "" "config error"
+
+    run_cmd rclone_remote_exists "od:"
+    assert_status 2
+
+    mock_missing rclone
+    run_cmd rclone_remote_exists "od:"
+    assert_status 2
+}
+
+test_reachable_lists_the_remote_root_with_timeouts() {
+    use_lib rclone
+
+    rclone_remote_reachable "od:Some/Folder"
+
+    assert_mock_log "rclone lsf --max-depth 1 --dirs-only --contimeout 15s --timeout 30s --retries 1 --low-level-retries 1 od:"
+}
+
+test_reachable_fails_when_lsf_fails() {
+    use_lib rclone
+    mock_reply rclone.lsf 3 "" "unreachable"
+
+    run_cmd rclone_remote_reachable "od:"
+
+    assert_status 3
+    assert_eq "" "$RUN_STDERR"
+}
+
+test_sync_args_per_mode() {
+    local -A config=([REMOTE]="od:Docs" [LOCAL]="/data/docs" [SYNC_MODE]=push [FILTER_FROM]="")
+    local -a args=()
+
+    use_lib rclone
+
+    rclone_sync_args config 0 0 args
+    assert_eq "sync /data/docs od:Docs" "${args[*]}"
+
+    config[SYNC_MODE]=pull
+    rclone_sync_args config 0 0 args
+    assert_eq "sync od:Docs /data/docs" "${args[*]}"
+
+    config[SYNC_MODE]=bisync
+    rclone_sync_args config 0 0 args
+    assert_eq "bisync /data/docs od:Docs" "${args[*]}"
+}
+
+test_sync_args_appends_options_in_fixed_order() {
+    local -A config=([REMOTE]="od:" [LOCAL]="/data/my docs" [SYNC_MODE]=bisync [FILTER_FROM]="/f/my filters.txt")
+    local -a args=()
+
+    use_lib rclone
+
+    rclone_sync_args config 1 1 args
+
+    assert_eq 7 "${#args[@]}"
+    assert_eq "bisync|/data/my docs|od:|--filter-from|/f/my filters.txt|--dry-run|--resync" "$(IFS='|'; printf '%s' "${args[*]}")"
+}
+
+test_sync_args_never_adds_resync_to_push_or_pull() {
+    local -A config=([REMOTE]="od:" [LOCAL]="/data/docs" [SYNC_MODE]=push [FILTER_FROM]="")
+    local -a args=()
+
+    use_lib rclone
+
+    rclone_sync_args config 0 1 args
+
+    assert_eq "sync /data/docs od:" "${args[*]}"
+}
+
+# shellcheck disable=SC2034 # config is read by name through run_cmd
+test_sync_args_fails_without_a_mode() {
+    local -A config=([REMOTE]="od:" [LOCAL]="/data/docs" [SYNC_MODE]="" [FILTER_FROM]="")
+    local -a args=()
+
+    use_lib rclone
+
+    run_cmd rclone_sync_args config 0 0 args
+    assert_status 1
+
+    config[SYNC_MODE]=mirror
+    run_cmd rclone_sync_args config 0 0 args
+    assert_status 1
+}
+
+main() {
+    harness_main
+}
+
+main "$@"

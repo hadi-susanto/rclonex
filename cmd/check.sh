@@ -94,7 +94,7 @@ __report() {
 
     count="${counts_ref[$status]}"
     counts_ref["$status"]=$(( count + 1 ))
-    printf '%s%-4s%s  %s\n' "$(color_code 1 "$color")" "$status" "$(color_code 1 reset)" "$message"
+    printf '%s%s%s%*s  %s\n' "$(color_code 1 "$color")" "$status" "$(color_code 1 reset)" $(( 4 - ${#status} )) "" "$message"
 }
 
 # Explains why pairs.d ignores a *.conf entry.
