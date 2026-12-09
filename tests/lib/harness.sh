@@ -74,13 +74,17 @@ harness_main() {
         harness_out="$__harness_tmp/$harness_file.$harness_name.out"
 
         # Never run the test inside `if` or `||`: that context silently
-        # disables `set -e` within the subshell.
+        # disables `set -e` within the subshell. The outer 2>/dev/null only
+        # hides the shell's own "Terminated" notice when an interrupt kills
+        # the subshell; the test's output goes to its file.
         set +e
-        (
-            __harness_enter_sandbox "$harness_name"
-            set -e
-            "$harness_name"
-        ) </dev/null >"$harness_out" 2>&1
+        {
+            (
+                __harness_enter_sandbox "$harness_name"
+                set -e
+                "$harness_name"
+            ) </dev/null >"$harness_out" 2>&1
+        } 2>/dev/null
         harness_status=$?
         set -e
 

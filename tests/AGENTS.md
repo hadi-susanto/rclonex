@@ -14,10 +14,12 @@ bash tests/test_router.sh             # one file without the runner
 
 Exit status: 0 all passed, 1 any failure, 2 usage error, 130 interrupted.
 
-**Ctrl+C stops the run immediately.** The runner starts each test file in its
-own session (`setsid`). On `INT` or `TERM` it kills that whole session (the
-test file, its subshells, and anything they started), removes its temp root,
-and exits 130. A test file that dies from a signal also stops the run.
+**Ctrl+C stops the run immediately.** The runner starts each test file as a
+job-control background job, so the file gets its own process group and does
+not start with SIGINT ignored. On `INT` or `TERM` the runner kills that whole
+group (the test file, its subshells, and anything they started), removes its
+temp root, and exits 130. A test file that dies from a signal also stops the
+run.
 
 ## Layout
 

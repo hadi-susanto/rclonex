@@ -4,21 +4,21 @@ set -euo pipefail
 # Test runner: tests/run.sh [file...]
 #
 # Runs every tests/test_*.sh (or only the given files), each in its own
-# session so the whole process tree of a test file can be stopped at once.
+# process group so the whole process tree of a test file can be stopped at once.
 # Exit status: 0 all passed, 1 any failure, 2 usage error, 130 interrupted.
 
 __tests_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 __tmp_root=""
 __child_pid=""
 
-# Stops the running test file (its whole session) and removes the temp root.
+# Stops the running test file (its whole process group) and removes the temp root.
 # Called from the INT/TERM trap, which then exits 130.
 __stop_all() {
     trap - INT TERM
 
     if [[ -n "$__child_pid" ]]; then
         kill -TERM -- "-$__child_pid" 2>/dev/null || kill -TERM "$__child_pid" 2>/dev/null || true
-        wait "$__child_pid" 2>/dev/null || true
+        { wait "$__child_pid"; } 2>/dev/null || true
         __child_pid=""
     fi
 
@@ -107,10 +107,14 @@ main() {
     : > "$RCLONEX_TEST_RESULTS"
 
     for file in "${files[@]}"; do
-        # A new session gives the test file its own process group, so an
+        # Job control gives the test file its own process group, so an
         # interrupt can stop it and everything it started in one kill.
-        setsid bash "$file" </dev/null &
+        # Unlike `setsid cmd &`, a job-control background job does not start
+        # with SIGINT ignored, so tests can deliver SIGINT to nested runs.
+        set -m
+        bash "$file" </dev/null &
         __child_pid=$!
+        set +m
 
         status=0
         wait "$__child_pid" || status=$?

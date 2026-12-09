@@ -119,19 +119,23 @@ and coreutils. The full rules are in `tests/AGENTS.md`.
 
 - With no arguments it runs `tests/test_*.sh` in sorted order. With
   arguments it runs only the given files.
-- Each test file runs as its own `bash` process, in the foreground.
+- Each test file runs as its own `bash` process, started as a job-control
+  background job (`set -m`), so it has its own process group. The runner
+  waits on it with `wait`, which a trapped signal interrupts at once.
+  `setsid cmd &` is not used, because it starts the child with SIGINT
+  ignored.
 - It prints `ok`/`FAIL` per test and a summary.
-- Exit status: 0 when every test passes, 1 on any failure, 130 when
-  interrupted.
+- Exit status: 0 when every test passes, 1 on any failure, 2 for a missing
+  file, 130 when interrupted.
 - **Ctrl+C stops immediately:**
-  - The runner traps `INT` and `TERM`. On either it sends TERM to the
-    current test file if that is still running, removes its temp root, prints
-    `Interrupted`, and exits 130.
-  - Each test file traps `INT`/`TERM` with `exit 130`.
-  - The terminal delivers SIGINT to the whole foreground process group, so a
-    `sleep` or a mock stops at once as well.
+  - The runner traps `INT` and `TERM`. On either it sends TERM to the test
+    file's whole process group (the file, its subshells, `sleep`s and mocks),
+    removes its temp root, prints `Interrupted`, and exits 130.
+  - Each test file also traps `INT`/`TERM` with `exit 130`.
   - A test file that exits 130 or dies from a signal also stops the run.
   - An `EXIT` trap always removes the temp root.
+- Discovery is the non-recursive glob `tests/test_*.sh`, so
+  `tests/fixtures/` never runs on its own.
 
 ### Harness: `tests/lib/harness.sh`
 
@@ -163,8 +167,10 @@ Sourced by each test file, which ends with `main() { harness_main; }` and
 
 - It appends one line per call to `$MOCK_LOG`: the name it was called as,
   then its arguments quoted with `%q`.
-- Its reply comes from `$MOCK_STATE/<name>.<arg1>.{out,err,status}`,
-  falling back to `$MOCK_STATE/<name>.{out,err,status}`, and finally to an
+- Its reply comes from `$MOCK_STATE/<name>.<word>.{out,err,status}`, where
+  `<word>` is the first argument that does not start with `-` and contains
+  no `/` (so `systemctl --user is-active …` uses `systemctl.is-active`). It
+  falls back to `$MOCK_STATE/<name>.{out,err,status}`, and finally to an
   empty reply with status 0.
 - Later steps configure the mock through these state files instead of
   writing new mocks.
@@ -189,7 +195,7 @@ then `tests/run.sh`.
 | `RCLONEX_LIB=/tmp/evil rclonex` | Still uses the repo `lib/` |
 | `log_*` | Six-character prefixes on stderr, stdout empty, `%s` in a message printed as-is, returns 0 under `set -e` |
 | `color_enabled` | `NO_COLOR` wins over `FORCE_COLOR`; `FORCE_COLOR=0` does not force; otherwise the TTY of the fd decides. An unknown `color_code` name returns 1. |
-| Runner: passing and failing fixtures | exit 0 and exit 1, with the failing test named. Discovery skips `tests/fixtures/`. |
+| Runner: passing and failing fixtures | exit 0 and exit 1, with the failing test named, and later tests in the file still run. A missing file exits 2. |
 | Runner: SIGINT or SIGTERM to its process group during a sleeping fixture | exits 130 within 3s, the next fixture never runs, and the temp root is removed |
 
 Also: `bash -n` and `shellcheck -x` on every script. `cmd/*.sh` do not need
