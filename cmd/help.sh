@@ -65,6 +65,9 @@ Manage rclone pairs (a remote path plus a local directory) for syncing,
 mounting, and permanent mounts as systemd user services.
 
 Commands:
+  list                List pairs
+  add <pair>          Create a pair
+  edit <pair>         Edit a pair file in your editor
   help [<command>]    Show this overview or the help of one command
 
 Run 'rclonex help <command>', 'rclonex <command> help', or
@@ -99,6 +102,60 @@ Examples:
 EOF
 }
 
+__help_list() {
+    cat <<'EOF'
+Usage: rclonex list [--porcelain]
+
+Lists the configured pairs: ID, remote, local directory, and sync mode.
+Pairs whose file is invalid are skipped with a warning.
+
+Options:
+  --porcelain   Tab-separated rows without a header or colors, for scripts.
+                Columns: pair, remote, local, sync mode (empty when unset).
+                New columns are only ever appended.
+
+Examples:
+  rclonex list
+  rclonex list --porcelain | cut -f1
+EOF
+}
+
+__help_add() {
+    cat <<'EOF'
+Usage: rclonex add <pair> [--remote R] [--local L] [--sync-mode M]
+
+Creates pairs.d/<pair>.conf. Missing values are asked for on a terminal;
+without one, --remote and --local are required. An existing pair is never
+overwritten.
+
+Arguments:
+  <pair>             Letters, digits, _ and -, starting with a letter or digit
+
+Options:
+  --remote R         rclone remote and path, such as onedrive:Documents
+  --local L          Absolute local directory (~/ allowed); not / or ~ itself
+  --sync-mode M      push, pull, or bisync (optional; needed by sync)
+
+Examples:
+  rclonex add documents
+  rclonex add documents --remote onedrive:Documents --local ~/Documents --sync-mode bisync
+EOF
+}
+
+__help_edit() {
+    cat <<'EOF'
+Usage: rclonex edit <pair>
+
+Opens a copy of the pair file in $VISUAL, $EDITOR, nano, or vi. The pair
+file is replaced only when the edited copy is valid; otherwise you can edit
+again or discard the change. Needs a terminal.
+
+Examples:
+  rclonex edit documents
+  EDITOR="code --wait" rclonex edit documents
+EOF
+}
+
 # shellcheck disable=SC2034 # args is filled and read through namerefs
 main() {
     local -A options=()
@@ -114,6 +171,18 @@ main() {
 
         help)
             __help_help
+            ;;
+
+        list)
+            __help_list
+            ;;
+
+        add)
+            __help_add
+            ;;
+
+        edit)
+            __help_edit
             ;;
 
         *)

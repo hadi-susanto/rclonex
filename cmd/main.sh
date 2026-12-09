@@ -61,6 +61,10 @@ main() {
             exec bash "$RCLONEX_CMD/help.sh" "${args[@]}"
             ;;
 
+        list | add | edit)
+            exec bash "$RCLONEX_CMD/${options[CMD]}.sh" "${args[@]}"
+            ;;
+
         *)
             log_error "Unknown command: ${options[CMD]} (see 'rclonex help')"
 
