@@ -47,7 +47,7 @@ Step 4 adds `rclone_mount_args`.
 
 | Function | Behavior |
 |---|---|
-| `pair_skipped_files <files_name>` | Fills the array with every `*.conf` entry in `pairs.d` (dotfiles included) that `pair_list` ignores: a symlink, a dotfile, an invalid ID, or not a regular file. Sorted. |
+| `pair_skipped_files <files_name>` | Fills the array with every `*.conf` entry in `pairs.d` (dotfiles included) that `pair_list` ignores: a symlink, a dotfile, an invalid ID, or not a regular file. |
 | `pair_global_valid` | Parses `rclonex.conf` and validates its values (paths expanded). 0 when the file is absent. Returns 1 after logging every error. |
 
 ## Harness addition: `mock_missing <name>...`
