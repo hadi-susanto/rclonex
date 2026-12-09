@@ -157,7 +157,7 @@ pair_list() {
 # files. Other suffixes are not listed, because renaming disables a pair.
 #
 # Parameters:
-#   files_name    Name of the indexed array that receives the full paths
+#   files_name    Name of the indexed array that receives the full paths.
 #
 # shellcheck disable=SC2034 # skipped_ref writes to the caller's array
 pair_skipped_files() {

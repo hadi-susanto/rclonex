@@ -1,0 +1,339 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=lib/log.sh
+source "$RCLONEX_LIB/log.sh"
+# shellcheck source=lib/pairs.sh
+source "$RCLONEX_LIB/pairs.sh"
+# shellcheck source=lib/rclone.sh
+source "$RCLONEX_LIB/rclone.sh"
+# shellcheck source=lib/prompt.sh
+source "$RCLONEX_LIB/prompt.sh"
+
+# Positional pairs are collected once each, in the order first given.
+# shellcheck disable=SC2034,SC2153 # namerefs write to the caller's arrays
+__parse_args() {
+    local options_name="$1"
+    local args_name="$2"
+    shift 2
+
+    local -n options_ref="$options_name"
+    local -n args_ref="$args_name"
+    local -A seen=()
+    local arg
+
+    options_ref=(
+        [DRY_RUN]=0
+        [HELP]=0
+        [RESYNC]=0
+        [YES]=0
+    )
+    args_ref=()
+
+    while (( $# > 0 )); do
+        case "$1" in
+            --dry-run)
+                options_ref[DRY_RUN]=1
+                shift
+                ;;
+
+            --resync)
+                options_ref[RESYNC]=1
+                shift
+                ;;
+
+            -y | --yes)
+                options_ref[YES]=1
+                shift
+                ;;
+
+            -h | --help)
+                options_ref[HELP]=1
+                shift
+                ;;
+
+            --)
+                shift
+
+                for arg in "$@"; do
+                    if [[ -z "${seen[$arg]:-}" ]]; then
+                        seen[$arg]=1
+                        args_ref+=("$arg")
+                    fi
+                done
+
+                break
+                ;;
+
+            -*)
+                log_error "Unknown option: $1"
+
+                return 2
+                ;;
+
+            *)
+                if [[ -z "${seen[$1]:-}" ]]; then
+                    seen[$1]=1
+                    args_ref+=("$1")
+                fi
+
+                shift
+                ;;
+        esac
+    done
+}
+
+# Returns 0 when any of the pairs is push or pull (they delete files on the
+# destination). Pairs must already be validated.
+__has_destructive_pair() {
+    local pair
+    local -A config=()
+
+    for pair in "$@"; do
+        pair_load "$pair" config 2>/dev/null || continue
+
+        if [[ "${config[SYNC_MODE]}" == "push" || "${config[SYNC_MODE]}" == "pull" ]]; then
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+__needs_confirmation() {
+    local options_name="$1"
+    shift
+    local -n confirm_options_ref="$options_name"
+
+    if (( confirm_options_ref[YES] || confirm_options_ref[DRY_RUN] )); then
+        return 1
+    fi
+
+    __has_destructive_pair "$@"
+}
+
+# shellcheck disable=SC2178 # namerefs to the caller's arrays
+__validate_options() {
+    local options_name="$1"
+    local args_name="$2"
+    local -n options_ref="$options_name"
+    local -n args_ref="$args_name"
+    local -A config=()
+    local -a not_bisync=()
+    local pair
+    local failed=0
+
+    if (( ${#args_ref[@]} == 0 )); then
+        log_error "Specify at least one pair (see 'rclonex sync --help')"
+
+        return 2
+    fi
+
+    for pair in "${args_ref[@]}"; do
+        if ! pair_exists "$pair"; then
+            log_error "Unknown pair: $pair"
+            failed=1
+            continue
+        fi
+
+        if ! pair_load "$pair" config; then
+            log_error "[$pair] invalid, fix it with 'rclonex edit $pair'"
+            failed=1
+            continue
+        fi
+
+        if [[ -z "${config[SYNC_MODE]}" ]]; then
+            log_error "[$pair] SYNC_MODE is not set (push, pull, or bisync; see 'rclonex edit $pair')"
+            failed=1
+            continue
+        fi
+
+        if [[ "${config[SYNC_MODE]}" != "bisync" ]]; then
+            not_bisync+=("$pair")
+        fi
+    done
+
+    if (( failed )); then
+        return 2
+    fi
+
+    if (( options_ref[RESYNC] && ${#not_bisync[@]} > 0 )); then
+        log_error "--resync applies only to bisync pairs: ${not_bisync[*]}"
+
+        return 2
+    fi
+
+    if [[ ! -t 0 ]] && __needs_confirmation "$options_name" "${args_ref[@]}"; then
+        log_error "Confirmation required: run in a terminal or pass --yes"
+
+        return 2
+    fi
+}
+
+# Prints the sync plan to stderr, one aligned line per pair.
+__print_plan() {
+    local -a pairs=("$@")
+    local -a sides=()
+    local -A config=()
+    local pair
+    local mode
+    local from
+    local to
+    local arrow
+    local note
+    local width_pair=0
+    local width_from=0
+    local index
+
+    for pair in "${pairs[@]}"; do
+        pair_load "$pair" config
+
+        case "${config[SYNC_MODE]}" in
+            pull)
+                sides+=("${config[REMOTE]}" "${config[LOCAL]}")
+                ;;
+
+            *)
+                sides+=("${config[LOCAL]}" "${config[REMOTE]}")
+                ;;
+        esac
+
+        if (( ${#pair} > width_pair )); then
+            width_pair=${#pair}
+        fi
+
+        index=$(( ${#sides[@]} - 2 ))
+
+        if (( ${#sides[index]} > width_from )); then
+            width_from=${#sides[index]}
+        fi
+    done
+
+    index=0
+
+    for pair in "${pairs[@]}"; do
+        pair_load "$pair" config
+        mode="${config[SYNC_MODE]}"
+        from="${sides[index]}"
+        to="${sides[index + 1]}"
+        index=$(( index + 2 ))
+        arrow="→"
+        note="  (deletes extra files on $to)"
+
+        if [[ "$mode" == "bisync" ]]; then
+            arrow="⇄"
+            note=""
+        fi
+
+        printf '  %-*s  %-6s  %-*s  %s  %s%s\n' "$width_pair" "$pair" "$mode" "$width_from" "$from" "$arrow" "$to" "$note" >&2
+    done
+}
+
+# Syncs one pair. Returns 1 when it fails; the reason is logged.
+# shellcheck disable=SC2178 # options_ref is a nameref to the caller's array
+__sync_pair() {
+    local options_name="$1"
+    local pair="$2"
+    local -n sync_options_ref="$options_name"
+    local -A config=()
+    local -a rclone_args=()
+    local name
+    local mode
+    local status=0
+
+    pair_load "$pair" config || return 1
+    mode="${config[SYNC_MODE]}"
+    name="$(rclone_remote_name "${config[REMOTE]}")"
+
+    rclone_remote_exists "${config[REMOTE]}" || status=$?
+
+    if (( status == 2 )); then
+        log_error "[$pair] cannot list rclone remotes"
+
+        return 1
+    fi
+
+    if (( status != 0 )); then
+        log_error "[$pair] remote '$name' not found in rclone listremotes"
+
+        return 1
+    fi
+
+    if ! rclone_remote_reachable "${config[REMOTE]}"; then
+        log_error "[$pair] remote '$name' unreachable"
+
+        return 1
+    fi
+
+    if [[ "$mode" != "pull" && ! -d "${config[LOCAL]}" ]]; then
+        log_error "[$pair] LOCAL ${config[LOCAL]} is not a directory"
+
+        return 1
+    fi
+
+    rclone_sync_args config "${sync_options_ref[DRY_RUN]}" "${sync_options_ref[RESYNC]}" rclone_args || return 1
+
+    if [[ "$mode" == "bisync" ]]; then
+        log_info "[$pair] $mode ${rclone_args[1]} ⇄ ${rclone_args[2]}"
+    else
+        log_info "[$pair] $mode ${rclone_args[1]} → ${rclone_args[2]}"
+    fi
+
+    status=0
+    rclone "${rclone_args[@]}" || status=$?
+
+    if (( status != 0 )); then
+        log_error "[$pair] rclone exited with status $status"
+
+        if [[ "$mode" == "bisync" ]] && (( ! sync_options_ref[RESYNC] )); then
+            log_info "[$pair] the first bisync run needs --resync (check the paths first)"
+        fi
+
+        return 1
+    fi
+
+    log_success "[$pair] $mode done"
+}
+
+# shellcheck disable=SC2034 # args is filled and read through namerefs
+main() {
+    local -A options=()
+    local -a args=()
+    local pair
+    local failed=0
+
+    __parse_args options args "$@" || return $?
+
+    if (( options[HELP] )); then
+        exec bash "$RCLONEX_CMD/help.sh" sync
+    fi
+
+    __validate_options options args || return $?
+
+    if ! rclone_available; then
+        log_error "rclone not found on PATH (see https://rclone.org/install/)"
+
+        return 1
+    fi
+
+    if __needs_confirmation options "${args[@]}"; then
+        log_info "About to sync:"
+        __print_plan "${args[@]}"
+
+        if ! ask_confirm "Proceed?" 0; then
+            log_warn "Cancelled; nothing was synced"
+
+            return 1
+        fi
+    fi
+
+    for pair in "${args[@]}"; do
+        __sync_pair options "$pair" || failed=1
+    done
+
+    if (( failed )); then
+        return 1
+    fi
+}
+
+main "$@"
