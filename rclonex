@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Entrypoint linked onto PATH. Resolves the real repo location (it is usually
+# called through a symlink), exports the paths every command relies on, and
+# hands over to the router. Inherited values of these variables are always
+# overwritten, never trusted.
+main() {
+    RCLONEX_ROOT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
+    export RCLONEX_ROOT
+    export RCLONEX_CMD="$RCLONEX_ROOT/cmd"
+    export RCLONEX_LIB="$RCLONEX_ROOT/lib"
+
+    exec bash "$RCLONEX_CMD/main.sh" "$@"
+}
+
+main "$@"
