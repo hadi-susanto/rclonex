@@ -1,0 +1,66 @@
+# Implementation Specs
+
+One spec per feature branch. Each branch is opened as a PR against `main` and
+merged by the maintainer with a merge commit. `CLAUDE.md` stays the product
+spec and the `AGENTS.md` files stay the coding rules. These files only cut that
+spec into shippable steps and fill in the details it leaves open.
+
+| # | Branch | Spec | Depends on |
+|---|---|---|---|
+| 1 | `feature/core` | [01-core.md](01-core.md) | — |
+| 2 | `feature/pairs` | [02-pairs.md](02-pairs.md) | 1 |
+| 3 | `feature/sync-check` | [03-sync-check.md](03-sync-check.md) | 2 |
+| 4 | `feature/mount-service` | [04-mount-service.md](04-mount-service.md) | 3 |
+| 5 | `feature/install` | [05-install.md](05-install.md) | 4 |
+| 6 | `feature/whiptail` | [06-whiptail.md](06-whiptail.md) | 2 (merged after 5) |
+
+## Rules for every branch
+
+- Branch from an up-to-date `main`. One branch per spec. Split a spec into
+  `feature/<name>-a`/`-b` if it grows too big for one review.
+- `main` must work after every merge. The router (`cmd/main.sh`) and
+  `cmd/help.sh` list only commands that are implemented, and each branch adds
+  its own commands to both.
+- Everything that needs mount or systemd state (`list` MOUNTED/SERVICE
+  columns, `remove`, the `edit` restart warning, and the unit, linger and
+  fusermount checks in `check`) lands in step 4, when the libraries that own
+  that state exist.
+- When a branch pins down behavior that `CLAUDE.md` leaves open, update
+  `CLAUDE.md` in the same branch. `README.md` is written in step 5 and kept in
+  sync after that.
+- Commits are unsigned and authored by hadi-susanto (set in the repo's local
+  git config).
+
+## Definition of done (every branch)
+
+1. `bash -n` passes on every changed script.
+2. `shellcheck -x` passes when run from the repo root.
+3. The behavior checks in the spec pass in an isolated environment:
+   - `HOME=$(mktemp -d)`, `XDG_*` unset, and `RCLONEX_CONFIG_DIR` and
+     `RCLONEX_UNIT_DIR` pointing into the temp dir.
+   - Mock `rclone`, `systemctl`, `fusermount3`, `loginctl`, and from step 4
+     `mountpoint`, first on `PATH`. Each mock logs its arguments to a file,
+     and the checks assert on that log.
+   - No real remote, mount, or systemd change.
+4. `CLAUDE.md` (and `README.md` from step 5) match the new behavior.
+5. The diff has no unrelated changes.
+
+## Decisions proposed in these specs
+
+These choices go beyond `CLAUDE.md`. Confirm or change them before the branch
+that introduces them.
+
+| # | Decision | Spec |
+|---|---|---|
+| D1 | Public pair functions follow the `pair_*` prefix rule: `pair_load`, not `load_pair` as in the `AGENTS.md` examples. The examples are updated to match. | 02 |
+| D2 | `edit` edits a temporary copy and replaces the pair file only after the copy validates, so a broken edit never lands. | 02 |
+| D3 | `LOCAL` may not be `/` or `$HOME` itself, because a `pull` there would delete user data. | 02 |
+| D4 | `remove` moves from step 2 to step 4, because it must refuse mounted pairs and pairs with units. | 02, 04 |
+| D5 | A new `lib/fuse.sh` owns finding `fusermount3`/`fusermount`, detecting mount points (`mountpoint -q`), and unmounting. No existing library owns this. | 04 |
+| D6 | `mountpoint` is added to the list of mocked executables. | 04 |
+| D7 | `sync` checks that the remote exists and is reachable before running, and on a `bisync` failure prints a hint about `--resync` without adding it. | 03 |
+| D8 | `mount` creates a missing `LOCAL` the same way `service enable` does. | 04 |
+| D9 | `--resync` on a pair whose mode is not `bisync` is a usage error (exit 2). | 03 |
+| D10 | Units get `RestartSec=10s`. With the systemd default of 100ms, a login before the network is up uses up the start limit in under a second and the unit fails for good. | 04 |
+| D11 | `mount` lets a pair whose service is active through when the process runs inside that very unit (checked through `/proc/self/cgroup`). Otherwise the service's own `ExecStart` would be refused while the unit is `activating`. | 04 |
+| D12 | `service enable` and `check` warn when rclone's directory is not on the systemd user manager's `PATH`, for example rclone installed in `~/.local/bin`. | 04 |
