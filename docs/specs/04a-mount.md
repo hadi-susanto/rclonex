@@ -107,6 +107,7 @@ Flow:
   | `mountpoint` | OK, or FAIL when missing |
   | Sync pair with its own `MOUNT_*` keys | WARN (D13) |
   | Mounted pair | INFO `docs: mounted at LOCAL`; the `LOCAL` writable check still applies |
+  | Mount pair | the step 3 INFO line reads `sync mode: none (mount pair)` |
 
 ## Test support
 

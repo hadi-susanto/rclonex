@@ -25,11 +25,13 @@ test_all_ok_exits_zero() {
 
     assert_status 0
     assert_eq "OK    rclone 1.68.2
+OK    fusermount3
+OK    mountpoint
 OK    docs: pair file
 OK    docs: remote 'od' configured
 OK    docs: remote 'od' reachable
 OK    docs: LOCAL $SANDBOX/docs" "$RUN_STDOUT"
-    assert_contains "$RUN_STDERR" "5 OK, 0 WARN, 0 FAIL"
+    assert_contains "$RUN_STDERR" "7 OK, 0 WARN, 0 FAIL"
 }
 
 test_missing_rclone_fails_and_skips_remote_checks() {
