@@ -145,10 +145,18 @@ Follow the Prompt Library section of `lib/AGENTS.md` exactly. In this step:
 
 ## `cmd/add.sh`
 
-`add <pair> [--remote R] [--local L] [--sync-mode M]`
+`add <pair> [-r|--remote R] [-l|--local L] [-s|--sync-mode M] [-f|--filter-from F]`
 
-Without a TTY, a missing `--sync-mode` is not an error. The pair is written
-without `SYNC_MODE`.
+- `--sync-mode` takes `push`, `pull`, `bisync`, or `none`. `none` is the
+  explicit "no sync mode": nothing is asked and no `SYNC_MODE` is written.
+  An empty value is rejected like a missing one.
+- Without a TTY, a missing `--sync-mode` is not an error. The pair is written
+  without `SYNC_MODE`.
+- `--filter-from` is optional and never asked for. It is validated like the
+  `FILTER_FROM` key (`~/` allowed, then absolute). A missing file is a
+  warning, as for `LOCAL`.
+- `MOUNT_*` keys are not options; set them with `edit` or as defaults in
+  `rclonex.conf`.
 
 Validation (exit 2 on failure):
 - Exactly one positional argument, which must be a valid ID.
@@ -162,7 +170,7 @@ Flow:
 1. On a TTY, prompt for any missing value: `ask_text` for `REMOTE` and
    `LOCAL`, and `ask_choice` for the sync mode with `none`, `push`, `pull`,
    `bisync`. When `--remote`/`--local` are given on a TTY but
-   `--sync-mode` is not, still ask for it. Re-ask on an invalid answer,
+   `--sync-mode` is not, still ask for it (`--sync-mode none` skips it). Re-ask on an invalid answer,
    with an empty field (the error shows what was wrong). A cancel returns 1.
 2. Write with `pair_write`, then `log_success "Added pair <pair>"`.
 3. Log a warning when `LOCAL` does not exist yet. It is not created here.
@@ -207,6 +215,9 @@ Each item below is a test case run under the step 1 harness.
 - `add` without a TTY and without `--remote`: exit 2, no file written.
 - `add` an existing pair: exit 1, file unchanged.
 - `add` with `LOCAL=/` or `LOCAL=~`: exit 2.
+- `add` short options `-r/-l/-s/-f` match the long ones; `--sync-mode none`
+  writes no `SYNC_MODE` and is not asked on a TTY; an empty option value
+  is exit 2.
 - `add` round trip: `pair_load` reads back exactly what was written,
   including a value containing `"`.
 - `list` and `list --porcelain` with 0, 1, several and invalid pairs. Check

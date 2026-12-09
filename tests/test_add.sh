@@ -39,6 +39,53 @@ test_missing_values_without_terminal_is_usage_error() {
     assert_no_file "$(__pair_file docs)"
 }
 
+test_short_options_match_long_ones() {
+    mkdir -p "$HOME/filters"
+    touch "$HOME/filters/docs.txt"
+
+    # shellcheck disable=SC2088 # a literal ~/ is what the user types
+    rclonex_run add docs -r od:Docs -l /data/docs -s push -f "~/filters/docs.txt"
+
+    assert_status 0
+    assert_eq '# rclonex pair: docs
+REMOTE="od:Docs"
+LOCAL="/data/docs"
+SYNC_MODE="push"
+FILTER_FROM="~/filters/docs.txt"' "$(cat "$(__pair_file docs)")"
+    assert_not_contains "$RUN_STDERR" "FILTER_FROM"
+}
+
+test_missing_filter_file_is_a_warning() {
+    rclonex_run add docs --remote od: --local /data/docs --filter-from /data/filters.txt
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[WARN] FILTER_FROM /data/filters.txt does not exist yet"
+    assert_contains "$(cat "$(__pair_file docs)")" 'FILTER_FROM="/data/filters.txt"'
+}
+
+test_relative_filter_file_is_usage_error() {
+    rclonex_run add docs --remote od: --local /data/docs -f filters.txt
+
+    assert_status 2
+    assert_contains "$RUN_STDERR" "FILTER_FROM must be an absolute path"
+    assert_no_file "$(__pair_file docs)"
+}
+
+test_sync_mode_none_writes_no_sync_mode() {
+    rclonex_run add docs --remote od: --local /data/docs --sync-mode none
+
+    assert_status 0
+    assert_not_contains "$(cat "$(__pair_file docs)")" "SYNC_MODE"
+}
+
+test_empty_option_value_is_usage_error() {
+    rclonex_run add docs --remote od: --local /data/docs --sync-mode ""
+
+    assert_status 2
+    assert_contains "$RUN_STDERR" "Option --sync-mode requires a value"
+    assert_no_file "$(__pair_file docs)"
+}
+
 test_existing_pair_is_never_overwritten() {
     mkdir -p "$RCLONEX_CONFIG_DIR/pairs.d"
     printf 'original' > "$(__pair_file docs)"
@@ -125,6 +172,14 @@ test_interactive_asks_only_sync_mode_when_paths_given() {
     assert_status 0
     assert_contains "$RUN_STDOUT" "Sync mode"
     assert_contains "$(cat "$(__pair_file docs)")" 'SYNC_MODE="push"'
+}
+
+test_interactive_sync_mode_none_is_not_asked() {
+    run_tty "" "$RCLONEX_REPO_DIR/rclonex" add docs -r od: -l /data/docs -s none
+
+    assert_status 0
+    assert_not_contains "$RUN_STDOUT" "Sync mode"
+    assert_not_contains "$(cat "$(__pair_file docs)")" "SYNC_MODE"
 }
 
 test_interactive_cancel_writes_nothing() {

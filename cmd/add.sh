@@ -22,31 +22,34 @@ __parse_args() {
         [REMOTE]=""
         [LOCAL]=""
         [SYNC_MODE]=""
-        [SYNC_MODE_SET]=0
+        [FILTER_FROM]=""
     )
     args_ref=()
 
     while (( $# > 0 )); do
         case "$1" in
-            --remote | --local | --sync-mode)
-                if (( $# < 2 )) || [[ "$2" == -* ]]; then
+            -r | --remote | -l | --local | -s | --sync-mode | -f | --filter-from)
+                if (( $# < 2 )) || [[ -z "$2" || "$2" == -* ]]; then
                     log_error "Option $1 requires a value"
 
                     return 2
                 fi
 
                 case "$1" in
-                    --remote)
+                    -r | --remote)
                         options_ref[REMOTE]="$2"
                         ;;
 
-                    --local)
+                    -l | --local)
                         options_ref[LOCAL]="$2"
                         ;;
 
-                    --sync-mode)
+                    -s | --sync-mode)
                         options_ref[SYNC_MODE]="$2"
-                        options_ref[SYNC_MODE_SET]=1
+                        ;;
+
+                    -f | --filter-from)
+                        options_ref[FILTER_FROM]="$2"
                         ;;
                 esac
 
@@ -98,10 +101,17 @@ __validate_options() {
         return 2
     fi
 
-    for key in REMOTE LOCAL SYNC_MODE; do
-        if [[ -n "${options_ref[$key]}" ]] && ! __validate_value "$key" "${options_ref[$key]}"; then
-            return 2
+    for key in REMOTE LOCAL SYNC_MODE FILTER_FROM; do
+        if [[ -z "${options_ref[$key]}" ]]; then
+            continue
         fi
+
+        # "none" is the explicit "no sync mode"; it is never written.
+        if [[ "$key" == "SYNC_MODE" && "${options_ref[$key]}" == "none" ]]; then
+            continue
+        fi
+
+        __validate_value "$key" "${options_ref[$key]}" || return 2
     done
 
     if [[ -n "${options_ref[REMOTE]}" && -n "${options_ref[LOCAL]}" ]]; then
@@ -120,7 +130,7 @@ __validate_value() {
     local key="$1"
     local value="$2"
 
-    if [[ "$key" == "LOCAL" ]]; then
+    if [[ "$key" == "LOCAL" || "$key" == "FILTER_FROM" ]]; then
         value="$(pair_expand_path "$value")"
     fi
 
@@ -156,7 +166,6 @@ __ask_value() {
 __prompt_missing() {
     local options_name="$1"
     local -n prompt_options_ref="$options_name"
-    local choice=""
     local value=""
 
     if [[ -z "${prompt_options_ref[REMOTE]}" ]]; then
@@ -169,12 +178,9 @@ __prompt_missing() {
         prompt_options_ref[LOCAL]="$value"
     fi
 
-    if (( ! prompt_options_ref[SYNC_MODE_SET] )); then
-        ask_choice "Sync mode (used by 'rclonex sync')" choice none push pull bisync || return $?
-
-        if [[ "$choice" != "none" ]]; then
-            prompt_options_ref[SYNC_MODE]="$choice"
-        fi
+    if [[ -z "${prompt_options_ref[SYNC_MODE]}" ]]; then
+        ask_choice "Sync mode (used by 'rclonex sync')" value none push pull bisync || return $?
+        prompt_options_ref[SYNC_MODE]="$value"
     fi
 }
 
@@ -186,6 +192,7 @@ main() {
     local pair
     local file
     local local_dir
+    local filter_file
     local status
 
     __parse_args options args "$@" || return $?
@@ -215,10 +222,15 @@ main() {
         fi
     fi
 
+    if [[ "${options[SYNC_MODE]}" == "none" ]]; then
+        options[SYNC_MODE]=""
+    fi
+
     config=(
         [REMOTE]="${options[REMOTE]}"
         [LOCAL]="${options[LOCAL]}"
         [SYNC_MODE]="${options[SYNC_MODE]}"
+        [FILTER_FROM]="${options[FILTER_FROM]}"
     )
 
     file="$(pair_write "$pair" config)" || return 1
@@ -228,6 +240,14 @@ main() {
 
     if [[ ! -d "$local_dir" ]]; then
         log_warn "LOCAL $local_dir does not exist yet"
+    fi
+
+    if [[ -n "${options[FILTER_FROM]}" ]]; then
+        filter_file="$(pair_expand_path "${options[FILTER_FROM]}")"
+
+        if [[ ! -f "$filter_file" ]]; then
+            log_warn "FILTER_FROM $filter_file does not exist yet"
+        fi
     fi
 }
 

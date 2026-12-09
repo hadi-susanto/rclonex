@@ -122,22 +122,25 @@ EOF
 
 __help_add() {
     cat <<'EOF'
-Usage: rclonex add <pair> [--remote R] [--local L] [--sync-mode M]
+Usage: rclonex add <pair> [-r R] [-l L] [-s M] [-f F]
 
 Creates pairs.d/<pair>.conf. Missing values are asked for on a terminal;
 without one, --remote and --local are required. An existing pair is never
-overwritten.
+overwritten. Mount settings (MOUNT_*) are changed with 'rclonex edit'.
 
 Arguments:
-  <pair>             Letters, digits, _ and -, starting with a letter or digit
+  <pair>                 Letters, digits, _ and -, starting with a letter or digit
 
 Options:
-  --remote R         rclone remote and path, such as onedrive:Documents
-  --local L          Absolute local directory (~/ allowed); not / or ~ itself
-  --sync-mode M      push, pull, or bisync (optional; needed by sync)
+  -r, --remote R         rclone remote and path, such as onedrive:Documents
+  -l, --local L          Absolute local directory (~/ allowed); not / or ~ itself
+  -s, --sync-mode M      push, pull, bisync, or none (needed by sync; asked
+                         for on a terminal when not given)
+  -f, --filter-from F    Absolute path (~/ allowed) of an rclone filter file
 
 Examples:
   rclonex add documents
+  rclonex add documents -r onedrive:Documents -l ~/Documents -s none
   rclonex add documents --remote onedrive:Documents --local ~/Documents --sync-mode bisync
 EOF
 }

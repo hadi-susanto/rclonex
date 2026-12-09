@@ -84,7 +84,7 @@ tests/fixtures/          # fixture test files for the runner's own tests
 | Command | Behavior |
 |---|---|
 | `list [--porcelain]` | Table of pair, remote, local, sync mode, mounted?, service enabled/active. `--porcelain` prints tab-separated rows to stdout with no colors. |
-| `add <pair> [--remote R] [--local L] [--sync-mode M]` | Writes `pairs.d/<pair>.conf`. Prompts for missing values on a TTY, otherwise exits 2. Never overwrites an existing file. |
+| `add <pair> [-r R] [-l L] [-s M] [-f F]` | Writes `pairs.d/<pair>.conf` (`--remote`, `--local`, `--sync-mode push\|pull\|bisync\|none`, `--filter-from`). Prompts for missing values on a TTY, otherwise exits 2. Never overwrites an existing file. `MOUNT_*` keys are set with `edit`. |
 | `remove <pair>` | Deletes the pair file. Refuses while the pair is mounted or has a unit (tell the user to run `service disable` first). Asks for confirmation unless `-y`. |
 | `edit <pair>` | Opens `$VISUAL`, then `$EDITOR`, then `nano`, then `vi` on a temporary copy, and replaces the pair file only when the copy validates (otherwise offers to edit again or discards the change). Warns that an active service needs `service restart`. |
 | `sync <pair>... [--dry-run] [--resync] [-y]` | Checks the remote first. `push` = `rclone sync LOCAL REMOTE`, `pull` = `rclone sync REMOTE LOCAL`, `bisync` = `rclone bisync LOCAL REMOTE`. `push`/`pull` delete files on the destination, so they show the direction and ask for confirmation unless `-y` or `--dry-run`. `--resync` is passed only when the user gives it, never added automatically. |
