@@ -53,11 +53,10 @@ harness_main() {
     local harness_status
     local harness_out
     local harness_failed=0
-    local _declare _flag
 
     __harness_init_tmp
 
-    while read -r _declare _flag harness_name; do
+    while read -r _ _ harness_name; do
         if [[ "$harness_name" == test_* ]]; then
             harness_tests+=("$harness_name")
         fi

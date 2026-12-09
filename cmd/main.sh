@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=lib/log.sh
 source "$RCLONEX_LIB/log.sh"
 
 # Stores the command in options[CMD] (default: help) and every argument after

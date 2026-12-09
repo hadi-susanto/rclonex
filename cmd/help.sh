@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=lib/log.sh
 source "$RCLONEX_LIB/log.sh"
 
 # Stores the requested help topic in options[TOPIC]: empty for the overview,
@@ -44,9 +45,7 @@ __parse_args() {
 }
 
 __validate_options() {
-    local options_name="$1"
     local args_name="$2"
-    local -n options_ref="$options_name"
     local -n args_ref="$args_name"
 
     if (( ${#args_ref[@]} > 1 )); then

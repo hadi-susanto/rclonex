@@ -59,6 +59,7 @@ test_no_color_wins_over_force_color() {
 test_log_calls_never_trip_set_e() {
     local output
 
+    # shellcheck disable=SC2016 # expanded by the inner bash
     output="$(
         export RCLONEX_LIB="$RCLONEX_REPO_DIR/lib"
         bash -c 'set -euo pipefail; source "$RCLONEX_LIB/log.sh"; log_error x 2>/dev/null; log_warn y 2>/dev/null; echo reached'

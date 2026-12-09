@@ -6,6 +6,7 @@ fi
 
 readonly __RCLONEX_LOG_LOADED=1
 
+# shellcheck source=lib/color.sh
 source "$RCLONEX_LIB/color.sh"
 
 ##
