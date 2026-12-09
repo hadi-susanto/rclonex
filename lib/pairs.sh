@@ -150,6 +150,85 @@ pair_list() {
 }
 
 ##
+# pair_skipped_files <files_name>
+#
+# Lists the *.conf entries in pairs.d (dotfiles included) that pair_list
+# ignores: symlinks, dotfiles, invalid IDs, and entries that are not regular
+# files. Other suffixes are not listed, because renaming disables a pair.
+#
+# Parameters:
+#   files_name    Name of the indexed array that receives the full paths.
+#
+# shellcheck disable=SC2034 # skipped_ref writes to the caller's array
+pair_skipped_files() {
+    local files_name="$1"
+    local -n skipped_ref="$files_name"
+    local skipped_dir
+    local skipped_file
+    local skipped_id
+
+    skipped_ref=()
+    skipped_dir="$(pair_config_dir)/pairs.d"
+
+    if [[ ! -d "$skipped_dir" ]]; then
+        return 0
+    fi
+
+    for skipped_file in "$skipped_dir"/.*.conf "$skipped_dir"/*.conf; do
+        if [[ ! -e "$skipped_file" && ! -L "$skipped_file" ]]; then
+            continue
+        fi
+
+        skipped_id="${skipped_file##*/}"
+        skipped_id="${skipped_id%.conf}"
+
+        if [[ -f "$skipped_file" && ! -L "$skipped_file" ]] && pair_valid_id "$skipped_id"; then
+            continue
+        fi
+
+        skipped_ref+=("$skipped_file")
+    done
+}
+
+##
+# pair_global_valid
+#
+# Parses rclonex.conf and validates its values, with paths expanded.
+#
+# Returns:
+#   1 when the file is unreadable or invalid; every error is logged.
+#
+pair_global_valid() {
+    local -A global_values=()
+    local global_file
+    local global_key
+    local global_value
+    local global_failed=0
+
+    global_file="$(pair_config_dir)/rclonex.conf"
+
+    if [[ ! -e "$global_file" ]]; then
+        return 0
+    fi
+
+    __pair_parse_file "$global_file" global_values PAIR_GLOBAL_KEYS || return 1
+
+    for global_key in "${!global_values[@]}"; do
+        global_value="${global_values[$global_key]}"
+
+        if [[ " ${__PAIR_PATH_KEYS[*]} " == *" $global_key "* ]]; then
+            global_value="$(pair_expand_path "$global_value")"
+        fi
+
+        pair_validate_value "$global_key" "$global_value" "$global_file" || global_failed=1
+    done
+
+    if (( global_failed )); then
+        return 1
+    fi
+}
+
+##
 # pair_expand_path <value>
 #
 # Expands a leading ~/ or $HOME/ to $HOME/. Nothing else is expanded.

@@ -1,0 +1,308 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=lib/log.sh
+source "$RCLONEX_LIB/log.sh"
+# shellcheck source=lib/color.sh
+source "$RCLONEX_LIB/color.sh"
+# shellcheck source=lib/pairs.sh
+source "$RCLONEX_LIB/pairs.sh"
+# shellcheck source=lib/rclone.sh
+source "$RCLONEX_LIB/rclone.sh"
+
+# shellcheck disable=SC2034,SC2153 # namerefs write to the caller's arrays
+__parse_args() {
+    local options_name="$1"
+    local args_name="$2"
+    shift 2
+
+    local -n options_ref="$options_name"
+    local -n args_ref="$args_name"
+
+    options_ref=(
+        [HELP]=0
+        [OFFLINE]=0
+    )
+    args_ref=()
+
+    while (( $# > 0 )); do
+        case "$1" in
+            --offline)
+                options_ref[OFFLINE]=1
+                shift
+                ;;
+
+            -h | --help)
+                options_ref[HELP]=1
+                shift
+                ;;
+
+            --)
+                shift
+                args_ref+=("$@")
+                break
+                ;;
+
+            -*)
+                log_error "Unknown option: $1"
+
+                return 2
+                ;;
+
+            *)
+                args_ref+=("$1")
+                shift
+                ;;
+        esac
+    done
+}
+
+# shellcheck disable=SC2178 # args_ref is a nameref to the caller's array
+__validate_options() {
+    local args_name="$2"
+    local -n args_ref="$args_name"
+
+    if (( ${#args_ref[@]} > 1 )); then
+        log_error "check takes at most one pair: ${args_ref[*]}"
+
+        return 2
+    fi
+
+    if (( ${#args_ref[@]} == 1 )) && ! pair_exists "${args_ref[0]}"; then
+        log_error "Unknown pair: ${args_ref[0]}"
+
+        return 2
+    fi
+}
+
+# Prints one check line to stdout and counts it.
+# shellcheck disable=SC2178 # counts_ref is a nameref to the caller's array
+__report() {
+    local counts_name="$1"
+    local status="$2"
+    local message="$3"
+    local -n counts_ref="$counts_name"
+    local color
+    local count
+
+    case "$status" in
+        OK) color="green" ;;
+        WARN) color="yellow" ;;
+        FAIL) color="red" ;;
+        *) color="dim" ;;
+    esac
+
+    count="${counts_ref[$status]}"
+    counts_ref["$status"]=$(( count + 1 ))
+    printf '%s%s%s%*s  %s\n' "$(color_code 1 "$color")" "$status" "$(color_code 1 reset)" $(( 4 - ${#status} )) "" "$message"
+}
+
+# Explains why pairs.d ignores a *.conf entry.
+__skip_reason() {
+    local file="$1"
+    local id="${file##*/}"
+
+    id="${id%.conf}"
+
+    if [[ -L "$file" ]]; then
+        printf 'symlink\n'
+    elif [[ "$id" == .* ]]; then
+        printf 'dotfile\n'
+    elif [[ ! -f "$file" ]]; then
+        printf 'not a regular file\n'
+    else
+        printf 'invalid pair ID\n'
+    fi
+}
+
+__check_rclone() {
+    local counts_name="$1"
+    local version=""
+
+    if ! rclone_available; then
+        __report "$counts_name" FAIL "rclone not found on PATH"
+
+        return 1
+    fi
+
+    if rclone_version version; then
+        __report "$counts_name" OK "rclone $version"
+    else
+        __report "$counts_name" WARN "rclone (unknown version)"
+    fi
+}
+
+__check_global() {
+    local counts_name="$1"
+    local file
+
+    file="$(pair_config_dir)/rclonex.conf"
+
+    if [[ ! -e "$file" ]]; then
+        return 0
+    fi
+
+    if pair_global_valid; then
+        __report "$counts_name" OK "rclonex.conf"
+    else
+        __report "$counts_name" FAIL "rclonex.conf is invalid (see errors above)"
+    fi
+}
+
+__check_skipped_files() {
+    local counts_name="$1"
+    local -a files=()
+    local file
+
+    pair_skipped_files files
+
+    for file in "${files[@]}"; do
+        __report "$counts_name" WARN "pairs.d/${file##*/} ignored ($(__skip_reason "$file"))"
+    done
+}
+
+# Runs the remote checks of one pair. state_name tracks, across pairs,
+# whether rclone is usable and whether the listing failure was reported.
+# shellcheck disable=SC2178 # namerefs to the caller's arrays
+__check_remote() {
+    local counts_name="$1"
+    local state_name="$2"
+    local pair="$3"
+    local remote="$4"
+    local offline="$5"
+    local -n remote_state_ref="$state_name"
+    local name
+    local status=0
+
+    name="$(rclone_remote_name "$remote")"
+
+    if (( ! remote_state_ref[RCLONE] )); then
+        __report "$counts_name" SKIP "$pair: remote '$name' (rclone not found)"
+
+        return 0
+    fi
+
+    rclone_remote_exists "$remote" || status=$?
+
+    if (( status == 2 )); then
+        if (( ! remote_state_ref[LIST_REPORTED] )); then
+            __report "$counts_name" FAIL "rclone listremotes failed"
+            remote_state_ref[LIST_REPORTED]=1
+        fi
+
+        __report "$counts_name" SKIP "$pair: remote '$name' (cannot list remotes)"
+
+        return 0
+    fi
+
+    if (( status != 0 )); then
+        __report "$counts_name" FAIL "$pair: remote '$name' not found in rclone listremotes"
+
+        return 0
+    fi
+
+    __report "$counts_name" OK "$pair: remote '$name' configured"
+
+    if (( offline )); then
+        __report "$counts_name" SKIP "$pair: reachability (--offline)"
+    elif rclone_remote_reachable "$remote"; then
+        __report "$counts_name" OK "$pair: remote '$name' reachable"
+    else
+        __report "$counts_name" FAIL "$pair: remote '$name' unreachable"
+    fi
+}
+
+__check_local() {
+    local counts_name="$1"
+    local pair="$2"
+    local dir="$3"
+
+    if [[ -d "$dir" && -w "$dir" ]]; then
+        __report "$counts_name" OK "$pair: LOCAL $dir"
+    elif [[ -d "$dir" ]]; then
+        __report "$counts_name" FAIL "$pair: LOCAL $dir is not writable"
+    elif [[ -e "$dir" || -L "$dir" ]]; then
+        __report "$counts_name" FAIL "$pair: LOCAL $dir exists but is not a directory"
+    else
+        __report "$counts_name" WARN "$pair: LOCAL $dir does not exist yet"
+    fi
+}
+
+__check_pair() {
+    local counts_name="$1"
+    local state_name="$2"
+    local pair="$3"
+    local offline="$4"
+    local -A config=()
+
+    if ! pair_load "$pair" config; then
+        __report "$counts_name" FAIL "$pair: pair file is invalid (see errors above)"
+
+        return 0
+    fi
+
+    __report "$counts_name" OK "$pair: pair file"
+    __check_remote "$counts_name" "$state_name" "$pair" "${config[REMOTE]}" "$offline"
+    __check_local "$counts_name" "$pair" "${config[LOCAL]}"
+
+    if [[ -n "${config[FILTER_FROM]}" ]]; then
+        if [[ -f "${config[FILTER_FROM]}" && -r "${config[FILTER_FROM]}" ]]; then
+            __report "$counts_name" OK "$pair: FILTER_FROM ${config[FILTER_FROM]}"
+        else
+            __report "$counts_name" FAIL "$pair: FILTER_FROM ${config[FILTER_FROM]} is not a readable file"
+        fi
+    fi
+
+    if [[ -z "${config[SYNC_MODE]}" ]]; then
+        __report "$counts_name" INFO "$pair: sync mode: none"
+    fi
+}
+
+# shellcheck disable=SC2034 # arrays are filled and read through namerefs
+main() {
+    local -A options=()
+    local -a args=()
+    local -A counts=([OK]=0 [WARN]=0 [FAIL]=0 [SKIP]=0 [INFO]=0)
+    local -A state=([RCLONE]=1 [LIST_REPORTED]=0)
+    local -a pairs=()
+    local pair
+    local summary
+
+    __parse_args options args "$@" || return $?
+
+    if (( options[HELP] )); then
+        exec bash "$RCLONEX_CMD/help.sh" check
+    fi
+
+    __validate_options options args || return $?
+
+    __check_rclone counts || state[RCLONE]=0
+    __check_global counts
+
+    if (( ${#args[@]} == 1 )); then
+        pairs=("${args[0]}")
+    else
+        __check_skipped_files counts
+        pair_list pairs
+    fi
+
+    if (( ${#pairs[@]} == 0 )); then
+        __report counts INFO "no pairs configured (see 'rclonex add')"
+    fi
+
+    for pair in "${pairs[@]}"; do
+        __check_pair counts state "$pair" "${options[OFFLINE]}"
+    done
+
+    summary="${counts[OK]} OK, ${counts[WARN]} WARN, ${counts[FAIL]} FAIL"
+
+    if (( counts[FAIL] > 0 )); then
+        log_error "$summary"
+
+        return 1
+    fi
+
+    log_info "$summary"
+}
+
+main "$@"

@@ -61,7 +61,7 @@ main() {
             exec bash "$RCLONEX_CMD/help.sh" "${args[@]}"
             ;;
 
-        list | add | edit)
+        list | add | edit | sync | check)
             exec bash "$RCLONEX_CMD/${options[CMD]}.sh" "${args[@]}"
             ;;
 

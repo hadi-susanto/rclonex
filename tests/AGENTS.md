@@ -28,7 +28,7 @@ run.
 | `tests/run.sh` | Runner |
 | `tests/lib/harness.sh` | Sandbox, asserts, mock helpers. Sourced by every test file. |
 | `tests/mocks/mock` | Generic mock, linked under every mocked name |
-| `tests/test_<area>.sh` | One file per area (`router`, `log`, `pairs`, `sync`, …) |
+| `tests/test_<area>.sh` | One file per area (`router`, `log`, `pairs`, `sync`, …). `test_harness.sh` covers the harness helpers. |
 | `tests/fixtures/` | Test files used by `test_runner.sh`. Discovery only looks at `tests/test_*.sh`, so these never run on their own. |
 
 ## Writing a test file
@@ -117,6 +117,7 @@ state files. Do not write a second mock script.
 | `assert_contains` / `assert_not_contains <text> <needle> [msg]` | Substring checks |
 | `assert_file` / `assert_no_file <path>` | Existence checks |
 | `assert_mock_log`, `assert_no_mock_calls`, `mock_calls`, `mock_reply` | Mock checks and setup (above) |
+| `mock_missing <name>...` | Make executables unreachable, including a real one later on `PATH` (for "rclone missing" tests) |
 
 TTY behavior is tested through `run_tty`, which uses a pseudo-terminal
 (`script`), never by relying on the terminal running the suite.

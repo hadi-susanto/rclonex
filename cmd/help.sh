@@ -68,6 +68,8 @@ Commands:
   list                List pairs
   add <pair>          Create a pair
   edit <pair>         Edit a pair file in your editor
+  sync <pair>...      Sync pairs (push, pull, or bisync)
+  check [<pair>]      Check rclone, remotes, and pair files (read-only)
   help [<command>]    Show this overview or the help of one command
 
 Run 'rclonex help <command>', 'rclonex <command> help', or
@@ -145,6 +147,56 @@ Examples:
 EOF
 }
 
+__help_sync() {
+    cat <<'EOF'
+Usage: rclonex sync <pair>... [--dry-run] [--resync] [-y]
+
+Syncs each pair in its SYNC_MODE:
+  push     rclone sync LOCAL REMOTE    (deletes extra files on REMOTE)
+  pull     rclone sync REMOTE LOCAL    (deletes extra files on LOCAL)
+  bisync   rclone bisync LOCAL REMOTE
+
+Each remote is checked first (configured and reachable). A failing pair
+does not stop the others; the exit status is 1 when any pair failed.
+push and pull show the plan and ask for confirmation unless -y or
+--dry-run is given.
+
+Options:
+  --dry-run     Pass --dry-run to rclone; nothing changes, no confirmation
+  --resync      Pass --resync to bisync (needed on its first run); only
+                allowed when every pair is bisync. Never added automatically.
+  -y, --yes     Skip the confirmation
+
+Examples:
+  rclonex sync documents --dry-run
+  rclonex sync documents photos -y
+  rclonex sync notes --resync
+EOF
+}
+
+__help_check() {
+    cat <<'EOF'
+Usage: rclonex check [<pair>] [--offline]
+
+Read-only health check. Prints one line per check (OK, WARN, FAIL, SKIP,
+INFO) and a summary on stderr: rclone and its version, rclonex.conf, ignored
+files in pairs.d, and for each pair its file, remote (configured and
+reachable), LOCAL directory, and FILTER_FROM file.
+
+Arguments:
+  <pair>        Check only this pair (plus rclone and rclonex.conf)
+
+Options:
+  --offline     Skip the reachability checks (no network)
+
+Exits 1 when any check fails.
+
+Examples:
+  rclonex check
+  rclonex check documents --offline
+EOF
+}
+
 __help_edit() {
     cat <<'EOF'
 Usage: rclonex edit <pair>
@@ -186,6 +238,14 @@ main() {
 
         edit)
             __help_edit
+            ;;
+
+        sync)
+            __help_sync
+            ;;
+
+        check)
+            __help_check
             ;;
 
         *)

@@ -1,0 +1,245 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=tests/lib/harness.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
+
+# __put <file name> <content> in pairs.d.
+__put() {
+    mkdir -p "$RCLONEX_CONFIG_DIR/pairs.d"
+    printf '%s' "$2" > "$RCLONEX_CONFIG_DIR/pairs.d/$1"
+}
+
+# A healthy pair "docs" on remote od: with an existing LOCAL.
+__healthy() {
+    mkdir -p "$SANDBOX/docs"
+    __put docs.conf "REMOTE=od:Docs"$'\n'"LOCAL=$SANDBOX/docs"$'\n'"SYNC_MODE=bisync"$'\n'
+    mock_reply rclone.version 0 $'rclone v1.68.2\n- os/version: test\n'
+    mock_reply rclone.listremotes 0 $'od:\n'
+}
+
+test_all_ok_exits_zero() {
+    __healthy
+
+    rclonex_run check
+
+    assert_status 0
+    assert_eq "OK    rclone 1.68.2
+OK    docs: pair file
+OK    docs: remote 'od' configured
+OK    docs: remote 'od' reachable
+OK    docs: LOCAL $SANDBOX/docs" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "5 OK, 0 WARN, 0 FAIL"
+}
+
+test_missing_rclone_fails_and_skips_remote_checks() {
+    __healthy
+    mock_missing rclone
+
+    rclonex_run check
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "FAIL  rclone not found on PATH"
+    assert_contains "$RUN_STDOUT" "SKIP  docs: remote 'od' (rclone not found)"
+    assert_contains "$RUN_STDERR" "1 FAIL"
+}
+
+test_unknown_version_is_a_warning() {
+    __healthy
+    mock_reply rclone.version 0 "weird"
+
+    rclonex_run check
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "WARN  rclone (unknown version)"
+}
+
+test_missing_remote_fails() {
+    __healthy
+    mock_reply rclone.listremotes 0 $'other:\n'
+
+    rclonex_run check
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "FAIL  docs: remote 'od' not found in rclone listremotes"
+    assert_eq "" "$(mock_calls rclone | grep lsf || true)" "lsf ran for a missing remote"
+}
+
+test_listing_failure_fails_once_and_skips_each_pair() {
+    __healthy
+    __put other.conf "REMOTE=od:Other"$'\n'"LOCAL=$SANDBOX/docs"$'\n'
+    mock_reply rclone.listremotes 1
+
+    rclonex_run check
+
+    assert_status 1
+    assert_eq 1 "$(grep -c "FAIL  rclone listremotes failed" <<< "$RUN_STDOUT")"
+    assert_contains "$RUN_STDOUT" "SKIP  docs: remote 'od' (cannot list remotes)"
+    assert_contains "$RUN_STDOUT" "SKIP  other: remote 'od' (cannot list remotes)"
+}
+
+test_unreachable_remote_fails() {
+    __healthy
+    mock_reply rclone.lsf 1
+
+    rclonex_run check
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "FAIL  docs: remote 'od' unreachable"
+}
+
+test_offline_makes_no_lsf_call() {
+    __healthy
+
+    rclonex_run check --offline
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "SKIP  docs: reachability (--offline)"
+    assert_not_contains "$(mock_calls rclone)" "lsf"
+}
+
+test_listremotes_runs_once_for_many_pairs() {
+    __healthy
+    __put b.conf "REMOTE=od:B"$'\n'"LOCAL=$SANDBOX/docs"$'\n'
+    __put c.conf "REMOTE=od:C"$'\n'"LOCAL=$SANDBOX/docs"$'\n'
+
+    rclonex_run check --offline
+
+    assert_status 0
+    assert_eq 1 "$(mock_calls rclone | grep -c listremotes)"
+}
+
+test_bad_pair_file_fails_with_file_and_line() {
+    __healthy
+    __put bad.conf $'REMOTE=od:\nnot a line\n'
+
+    rclonex_run check
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "FAIL  bad: pair file is invalid (see errors above)"
+    assert_contains "$RUN_STDERR" "bad.conf:2:"
+    assert_contains "$RUN_STDOUT" "OK    docs: pair file"
+}
+
+test_invalid_global_config_fails() {
+    __healthy
+    printf 'MOUNT_CACHE_MODE=all\n' > "$RCLONEX_CONFIG_DIR/rclonex.conf"
+
+    rclonex_run check docs
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "FAIL  rclonex.conf is invalid"
+    assert_contains "$RUN_STDERR" "rclonex.conf: MOUNT_CACHE_MODE must be"
+}
+
+test_valid_global_config_is_ok() {
+    __healthy
+    printf 'MOUNT_CACHE_DIR=~/cache\n' > "$RCLONEX_CONFIG_DIR/rclonex.conf"
+
+    rclonex_run check
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "OK    rclonex.conf"
+}
+
+test_ignored_conf_files_warn_but_other_suffixes_do_not() {
+    __healthy
+    ln -s docs.conf "$RCLONEX_CONFIG_DIR/pairs.d/x.conf"
+    __put .hidden.conf ""
+    __put "bad id.conf" ""
+    mkdir "$RCLONEX_CONFIG_DIR/pairs.d/dir.conf"
+    __put off.conf.disabled ""
+
+    rclonex_run check --offline
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "WARN  pairs.d/x.conf ignored (symlink)"
+    assert_contains "$RUN_STDOUT" "WARN  pairs.d/.hidden.conf ignored (dotfile)"
+    assert_contains "$RUN_STDOUT" "WARN  pairs.d/bad id.conf ignored (invalid pair ID)"
+    assert_contains "$RUN_STDOUT" "WARN  pairs.d/dir.conf ignored (not a regular file)"
+    assert_not_contains "$RUN_STDOUT" "disabled"
+}
+
+test_local_and_filter_checks() {
+    __healthy
+    printf 'x' > "$SANDBOX/file"
+    __put a.conf "REMOTE=od:A"$'\n'"LOCAL=$SANDBOX/missing"$'\n'"FILTER_FROM=$SANDBOX/nofilter"$'\n'
+    __put b.conf "REMOTE=od:B"$'\n'"LOCAL=$SANDBOX/file"$'\n'"FILTER_FROM=$SANDBOX/file"$'\n'
+
+    rclonex_run check --offline
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "WARN  a: LOCAL $SANDBOX/missing does not exist yet"
+    assert_contains "$RUN_STDOUT" "FAIL  a: FILTER_FROM $SANDBOX/nofilter is not a readable file"
+    assert_contains "$RUN_STDOUT" "INFO  a: sync mode: none"
+    assert_contains "$RUN_STDOUT" "FAIL  b: LOCAL $SANDBOX/file exists but is not a directory"
+    assert_contains "$RUN_STDOUT" "OK    b: FILTER_FROM $SANDBOX/file"
+}
+
+test_single_pair_checks_only_that_pair() {
+    __healthy
+    __put other.conf $'REMOTE=od:\nbroken\n'
+    ln -s docs.conf "$RCLONEX_CONFIG_DIR/pairs.d/x.conf"
+
+    rclonex_run check docs --offline
+
+    assert_status 0
+    assert_not_contains "$RUN_STDOUT" "other"
+    assert_not_contains "$RUN_STDOUT" "x.conf"
+}
+
+test_unknown_pair_or_extra_argument_is_usage_error() {
+    rclonex_run check nope
+    assert_status 2
+    assert_contains "$RUN_STDERR" "Unknown pair: nope"
+
+    rclonex_run check a b
+    assert_status 2
+
+    rclonex_run check --bogus
+    assert_status 2
+}
+
+test_no_pairs_is_info() {
+    mock_reply rclone.version 0 $'rclone v1.68.2\n'
+
+    rclonex_run check
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "INFO  no pairs configured"
+}
+
+test_check_creates_nothing_and_calls_only_read_commands() {
+    local before
+
+    __healthy
+    before="$(find "$HOME" "$SANDBOX/docs" | sort)"
+
+    rclonex_run check
+
+    assert_status 0
+    assert_eq "$before" "$(find "$HOME" "$SANDBOX/docs" | sort)" "check changed the sandbox"
+    assert_not_contains "$(mock_calls rclone)" "rclone sync"
+    assert_no_mock_calls systemctl
+}
+
+test_colors_follow_stdout() {
+    __healthy
+    export FORCE_COLOR=1
+
+    rclonex_run check --offline
+
+    assert_contains "$RUN_STDOUT" $'\e[32mOK\e[0m    rclone'
+}
+
+test_help_forms() {
+    rclonex_run check --help
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "Usage: rclonex check [<pair>] [--offline]"
+}
+
+main() {
+    harness_main
+}
+
+main "$@"

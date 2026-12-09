@@ -371,6 +371,62 @@ mock_reply() {
 }
 
 ##
+# mock_missing <name>...
+#
+# Makes executables unreachable, even when a real one sits later on PATH:
+# PATH becomes the sandbox mocks (minus the given names) followed by one
+# directory of links to every other executable on the original PATH.
+#
+# Parameters:
+#   name    Executable to hide, such as rclone.
+#
+mock_missing() {
+    local -A missing_skip=()
+    local -a missing_dirs=()
+    local -a missing_links=()
+    local missing_dir
+    local missing_file
+    local missing_name
+    local missing_sys="$SANDBOX/sysbin"
+
+    for missing_name in "$@" "${HARNESS_MOCKS[@]}"; do
+        missing_skip[$missing_name]=1
+    done
+
+    for missing_name in "$@"; do
+        rm -f -- "$SANDBOX/bin/$missing_name"
+    done
+
+    mkdir -p -- "$missing_sys"
+    IFS=: read -ra missing_dirs <<< "$PATH"
+
+    for missing_dir in "${missing_dirs[@]}"; do
+        if [[ -z "$missing_dir" || "$missing_dir" == "$SANDBOX/bin" || ! -d "$missing_dir" ]]; then
+            continue
+        fi
+
+        missing_links=()
+
+        for missing_file in "$missing_dir"/*; do
+            missing_name="${missing_file##*/}"
+
+            if [[ -n "${missing_skip[$missing_name]:-}" || ! -x "$missing_file" || -d "$missing_file" ]]; then
+                continue
+            fi
+
+            missing_skip[$missing_name]=1
+            missing_links+=("$missing_file")
+        done
+
+        if (( ${#missing_links[@]} > 0 )); then
+            ln -s -t "$missing_sys" -- "${missing_links[@]}"
+        fi
+    done
+
+    export PATH="$SANDBOX/bin:$missing_sys"
+}
+
+##
 # mock_calls <name>
 #
 # Output:

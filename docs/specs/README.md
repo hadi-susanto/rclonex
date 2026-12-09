@@ -61,9 +61,9 @@ that introduces them. Confirmed ones are marked.
 | D4 | **Confirmed.** `remove` moves from step 2 to step 4, because it must refuse mounted pairs and pairs with units. | 02, 04 |
 | D5 | A new `lib/fuse.sh` owns finding `fusermount3`/`fusermount`, detecting mount points (`mountpoint -q`), and unmounting. No existing library owns this. | 04 |
 | D6 | ~~`mountpoint` is added to the list of mocked executables.~~ Resolved: the step 1 harness mocks it from the start. | 01 |
-| D7 | `sync` checks that the remote exists and is reachable before running, and on a `bisync` failure prints a hint about `--resync` without adding it. | 03 |
+| D7 | **Confirmed.** `sync` checks that the remote exists and is reachable before running, and on a `bisync` failure prints a hint about `--resync` without adding it. | 03 |
 | D8 | `mount` creates a missing `LOCAL` the same way `service enable` does. | 04 |
-| D9 | `--resync` on a pair whose mode is not `bisync` is a usage error (exit 2). | 03 |
+| D9 | **Confirmed.** `--resync` on a pair whose mode is not `bisync` is a usage error (exit 2). | 03 |
 | D10 | Units get `RestartSec=10s`. With the systemd default of 100ms, a login before the network is up uses up the start limit in under a second and the unit fails for good. | 04 |
 | D11 | `mount` lets a pair whose service is active through when the process runs inside that very unit (checked through `/proc/self/cgroup`). Otherwise the service's own `ExecStart` would be refused while the unit is `activating`. | 04 |
 | D12 | `service enable` and `check` warn when rclone's directory is not on the systemd user manager's `PATH`, for example rclone installed in `~/.local/bin`. | 04 |
