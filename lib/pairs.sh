@@ -198,62 +198,64 @@ pair_validate_value() {
     local trimmed
 
     if [[ "$value" == *[[:cntrl:]]* ]]; then
-        reason="contains a control character (such as a tab)"
-    else
-        case "$key" in
-            REMOTE)
-                if [[ ! "$value" =~ ^[^-[:space:]:/][^:/]*: ]]; then
-                    reason="must be <remote>:<path>, for example onedrive:Documents"
-                fi
-                ;;
+        log_error "${context:+$context: }$key contains a control character (such as a tab)"
 
-            LOCAL)
-                trimmed="$(__pair_trim_slashes "$value")"
-
-                if [[ "$trimmed" != /* ]]; then
-                    reason="must be an absolute path"
-                elif [[ "$trimmed" == "/" ]]; then
-                    reason="must not be / (a pull would replace the whole filesystem)"
-                elif [[ "$trimmed" == "$(__pair_trim_slashes "$HOME")" ]]; then
-                    reason="must not be your home directory itself (a pull would replace it)"
-                fi
-                ;;
-
-            SYNC_MODE)
-                if [[ -n "$value" && "$value" != "push" && "$value" != "pull" && "$value" != "bisync" ]]; then
-                    reason="must be push, pull, or bisync"
-                fi
-                ;;
-
-            FILTER_FROM | MOUNT_CACHE_DIR)
-                if [[ "$value" != /* ]]; then
-                    reason="must be an absolute path"
-                fi
-                ;;
-
-            MOUNT_CACHE_MODE)
-                if [[ "$value" != "off" && "$value" != "minimal" && "$value" != "writes" && "$value" != "full" ]]; then
-                    reason="must be off, minimal, writes, or full"
-                fi
-                ;;
-
-            MOUNT_CACHE_MAX_SIZE)
-                if [[ "$value" != "off" && ! "$value" =~ ^[0-9]+(\.[0-9]+)?[bBkKmMgGtTpP]?$ ]]; then
-                    reason="must be a size such as 1G or 500M, or off"
-                fi
-                ;;
-
-            MOUNT_CACHE_MAX_AGE)
-                if [[ ! "$value" =~ ^([0-9]+(\.[0-9]+)?(ms|s|m|h|d|w|M|y))+$ ]]; then
-                    reason="must be a duration such as 720h or 30d"
-                fi
-                ;;
-
-            *)
-                reason="unknown key"
-                ;;
-        esac
+        return 1
     fi
+
+    case "$key" in
+        REMOTE)
+            if [[ ! "$value" =~ ^[^-[:space:]:/][^:/]*: ]]; then
+                reason="must be <remote>:<path>, for example onedrive:Documents"
+            fi
+            ;;
+
+        LOCAL)
+            trimmed="$(__pair_trim_slashes "$value")"
+
+            if [[ "$trimmed" != /* ]]; then
+                reason="must be an absolute path"
+            elif [[ "$trimmed" == "/" ]]; then
+                reason="must not be / (a pull would replace the whole filesystem)"
+            elif [[ "$trimmed" == "$(__pair_trim_slashes "$HOME")" ]]; then
+                reason="must not be your home directory itself (a pull would replace it)"
+            fi
+            ;;
+
+        SYNC_MODE)
+            if [[ -n "$value" && "$value" != "push" && "$value" != "pull" && "$value" != "bisync" ]]; then
+                reason="must be push, pull, or bisync"
+            fi
+            ;;
+
+        FILTER_FROM | MOUNT_CACHE_DIR)
+            if [[ "$value" != /* ]]; then
+                reason="must be an absolute path"
+            fi
+            ;;
+
+        MOUNT_CACHE_MODE)
+            if [[ "$value" != "off" && "$value" != "minimal" && "$value" != "writes" && "$value" != "full" ]]; then
+                reason="must be off, minimal, writes, or full"
+            fi
+            ;;
+
+        MOUNT_CACHE_MAX_SIZE)
+            if [[ "$value" != "off" && ! "$value" =~ ^[0-9]+(\.[0-9]+)?[bBkKmMgGtTpP]?$ ]]; then
+                reason="must be a size such as 1G or 500M, or off"
+            fi
+            ;;
+
+        MOUNT_CACHE_MAX_AGE)
+            if [[ ! "$value" =~ ^([0-9]+(\.[0-9]+)?(ms|s|m|h|d|w|M|y))+$ ]]; then
+                reason="must be a duration such as 720h or 30d"
+            fi
+            ;;
+
+        *)
+            reason="unknown key"
+            ;;
+    esac
 
     if [[ -z "$reason" ]]; then
         return 0
@@ -352,7 +354,7 @@ pair_load_file() {
     )
 
     for load_key in "${PAIR_KEYS[@]}"; do
-        load_source[$load_key]="$file"
+        load_source[$load_key]="default"
     done
 
     for load_key in "${!load_global[@]}"; do

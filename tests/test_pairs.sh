@@ -147,6 +147,31 @@ test_global_defaults_apply_and_pair_values_win() {
     assert_eq 30d "${config[MOUNT_CACHE_MAX_AGE]}"
 }
 
+test_value_errors_name_the_source_of_the_value() {
+    local -A config=()
+
+    use_lib pairs
+    __put_global $'MOUNT_CACHE_MODE=all\n'
+    __put docs.conf $'REMOTE=od:\nLOCAL=/data/docs\nSYNC_MODE=mirror\n'
+
+    run_cmd pair_load docs config
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "rclonex.conf: MOUNT_CACHE_MODE must be"
+    assert_contains "$RUN_STDERR" "docs.conf: SYNC_MODE must be"
+
+    # A built-in default is never blamed on a file.
+    __put_global ""
+    __put docs.conf $'REMOTE=od:\nLOCAL=/data/docs\n'
+    export HOME="relative-home"
+
+    run_cmd pair_load docs config
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "default: MOUNT_CACHE_DIR must be an absolute path"
+    assert_not_contains "$RUN_STDERR" "docs.conf"
+}
+
 test_global_file_rejects_pair_only_keys() {
     local -A config=()
 

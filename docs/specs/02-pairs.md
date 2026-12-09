@@ -82,6 +82,8 @@ Every value is rejected when it contains a control character, such as a tab
 3. Merges in this order: built-in defaults, then `rclonex.conf`, then the
    pair file.
 4. Validates every value and checks that `REMOTE` and `LOCAL` are present.
+   An error names where the value came from: the pair file, `rclonex.conf`,
+   or `default` for a built-in default, never a file that didn't set it.
 5. Fills the associative array with **every** key, including `PAIR` (the ID)
    and empty `SYNC_MODE`/`FILTER_FROM`, so callers are safe under `set -u`.
 
