@@ -1,0 +1,206 @@
+# CLAUDE.md
+
+rclonex is a pure-Bash wrapper around `rclone` that manages named **pairs**
+(a remote path plus a local directory). One pair definition drives syncing
+(`sync`), one-off mounts (`mount`), and permanent mounts as systemd user
+services (`service`). There is no build step or test suite.
+
+## Doc Map
+
+Read the matching `AGENTS.md` before editing a script. Their rules are binding.
+
+| File | Scope |
+|---|---|
+| `AGENTS.md` | Global Bash rules: strict mode, `main()` structure, guard clauses, blank line before `return`/`exit`, function docs, `1`/`0` booleans, safety, validation |
+| `cmd/AGENTS.md` | `rclonex` router and `cmd/*.sh`: `__parse_args` → help → `__validate_options` → `main`, `CMD` sub-actions, `exec bash` routing, confirmation, exit codes 0/1/2 |
+| `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh` and its backends, no `exit`, results through namerefs |
+| `README.md` | User docs: install, quick start, config format, commands |
+
+Status: new project. This file is the design spec until the code exists. Once a
+part is implemented the source is authoritative: update this file and
+`README.md` whenever behavior changes. Out of scope for now: integration with
+SysKit or Mint Provisioner (no modules, no shared libs, no registry files).
+
+## Safety
+
+The general rules are in `AGENTS.md`. Specific to this project:
+
+- rclonex is user-only: no global install and no system units.
+- Validate with `HOME=$(mktemp -d)` (and `XDG_*` unset), with mock `rclone`,
+  `systemctl`, `fusermount3`, and `loginctl` executables first on `PATH`.
+
+## Layout
+
+```
+rclonex                  # entrypoint: resolve root, export, exec cmd/main.sh
+install.sh               # standalone installer (symlink into ~/.local/bin)
+README.md                # user docs: install, quick start, config, commands
+cmd/main.sh              # __parse_args + explicit case dispatch
+cmd/help.sh
+cmd/list.sh              # pairs + mount/service state
+cmd/add.sh  remove.sh  edit.sh   # manage pairs.d (edit uses $VISUAL/$EDITOR)
+cmd/sync.sh              # push | pull | bisync
+cmd/mount.sh  unmount.sh # foreground/background mount of a pair
+cmd/service.sh           # enable | disable | status | restart <pair>
+cmd/check.sh             # doctor: rclone, fuse, remotes, linger, stale units
+lib/log.sh  lib/color.sh
+lib/prompt.sh            # prompt loader: picks one backend below
+lib/__prompt-basic.sh    # plain console prompts (read)
+lib/__prompt-whiptail.sh # whiptail dialogs
+lib/rclone.sh            # detection, version, remote existence/reachability
+lib/pairs.sh             # discover/parse/validate pairs.d and rclonex.conf
+lib/systemd.sh           # unit write/remove/state, daemon-reload
+```
+
+### Entrypoint and dispatch
+
+- `rclonex` has no `.sh` suffix because it is the file linked onto `PATH`. It
+  is called through a symlink, so it resolves its real location with
+  `readlink -f "${BASH_SOURCE[0]}"`. It exports `RCLONEX_ROOT`, `RCLONEX_CMD`
+  (`$RCLONEX_ROOT/cmd`), and `RCLONEX_LIB` (`$RCLONEX_ROOT/lib`), then runs
+  `exec bash "$RCLONEX_CMD/main.sh" "$@"`. It contains no other logic.
+- `cmd/main.sh`: `__parse_args` stores the command in `options[CMD]` and
+  defaults to `help`. A leading option other than `-h`/`--help` is an error.
+  It passes the remaining arguments through unchanged. The `case` statement
+  `exec`s `bash "$RCLONEX_CMD/<command>.sh"`, and paths are never built from
+  user input. These help forms all work: `help <cmd>`, `<cmd> help`,
+  `<cmd> -h`, `<cmd> --help`.
+- Each `cmd/*.sh` is an executable-style script with its own `__parse_args`
+  and `main`. Scripts source what they need from `$RCLONEX_LIB`.
+
+### Commands
+
+| Command | Behavior |
+|---|---|
+| `list [--porcelain]` | Table of pair, remote, local, sync mode, mounted?, service enabled/active. `--porcelain` prints tab-separated rows to stdout with no colors. |
+| `add <pair> [--remote R] [--local L] [--sync-mode M]` | Writes `pairs.d/<pair>.conf`. Prompts for missing values on a TTY, otherwise exits 2. Never overwrites an existing file. |
+| `remove <pair>` | Deletes the pair file. Refuses while the pair is mounted or has a unit (tell the user to run `service disable` first). Asks for confirmation unless `-y`. |
+| `edit <pair>` | Opens `$VISUAL`, then `$EDITOR`, then `nano`, then `vi`; validates afterwards. Warns that an active service needs `service restart`. |
+| `sync <pair>... [--dry-run] [--resync] [-y]` | Checks the remote first. `push` = `rclone sync LOCAL REMOTE`, `pull` = `rclone sync REMOTE LOCAL`, `bisync` = `rclone bisync LOCAL REMOTE`. `push`/`pull` delete files on the destination, so they show the direction and ask for confirmation unless `-y` or `--dry-run`. `--resync` is passed only when the user gives it, never added automatically. |
+| `mount <pair> [--foreground]` | Without `--foreground`, uses rclone `--daemon`. Refuses while the pair's service is active or LOCAL is already a mount point. With `--foreground`, finishes with `exec rclone mount ...` so the process keeps its PID (required for `Type=notify`). |
+| `unmount <pair>` | `fusermount3 -u` (falls back to `fusermount -u`) on LOCAL. Refuses if the pair's service owns the mount (points to `service disable`/`restart`). |
+| `service enable\|disable\|status\|restart [<pair>]` | Manages `rclonex-<pair>.service` (see below). `status` without a pair lists all rclonex units. |
+| `check [<pair>] [--offline]` | OK/WARN/FAIL per check: rclone present and version, fusermount, pair files parse, remotes exist (`rclone listremotes`), remotes reachable (skipped with `--offline`), LOCAL usable, unit `ExecStart` path exists, orphan units without a pair, linger state (`loginctl show-user`). Exit 1 on any FAIL. Read-only. |
+
+Exit codes: 0 = success, 1 = failure, 2 = usage error or a confirmation that
+is needed with no TTY and no `-y`. Every command accepts `-h`/`--help`.
+
+## Configuration
+
+```
+${XDG_CONFIG_HOME:-$HOME/.config}/rclonex/
+  rclonex.conf            # optional global defaults
+  pairs.d/<pair>.conf     # one file per pair
+```
+
+`RCLONEX_CONFIG_DIR` overrides the directory, which is useful in tests.
+
+- Pair ID = the file name without `.conf`, matching
+  `^[A-Za-z0-9][A-Za-z0-9_-]*$`. Only `*.conf` regular files are loaded. Symlinks,
+  dotfiles, and other suffixes (for example `.conf.disabled`) are ignored, so
+  renaming a file disables its pair.
+- Files are **parsed as data and never sourced or `eval`ed**. Format:
+  `KEY=value`, `KEY="value"`, or `KEY='value'`, one per line. Blank lines and
+  full-line `#` comments are allowed. There is no escape processing and no
+  variable expansion, except that a leading `~/` or `$HOME/` in path values
+  becomes `$HOME/`. An unknown key, a duplicate key, or a malformed line is an
+  error reported as `file:line`.
+- Pair keys:
+
+  | Key | Required | Meaning |
+  |---|---|---|
+  | `REMOTE` | yes | `remote:path`; the remote must exist in `rclone listremotes` |
+  | `LOCAL` | yes | Absolute local directory (sync side or mount point) |
+  | `SYNC_MODE` | for `sync` | `push`, `pull`, or `bisync`; no default |
+  | `FILTER_FROM` | no | Path passed as `--filter-from` to sync and mount |
+  | `MOUNT_CACHE_MODE` | no | `off`, `minimal`, `writes`, or `full` (default `writes`) |
+  | `MOUNT_CACHE_DIR` | no | Default `$HOME/.cache/rclone` |
+  | `MOUNT_CACHE_MAX_SIZE` | no | Default `1G` (rclone size syntax) |
+  | `MOUNT_CACHE_MAX_AGE` | no | Default `720h` (rclone duration syntax) |
+
+- `rclonex.conf` accepts only the `MOUNT_*` keys and `FILTER_FROM` as
+  defaults. A pair's own value always wins.
+- There is no free-form extra-flags key in v1, because splitting a flag string
+  safely in Bash is error-prone. Add explicit keys instead.
+
+Example:
+
+```ini
+# ~/.config/rclonex/pairs.d/documents.conf
+REMOTE="onedrive:Documents"
+LOCAL="~/Documents"
+SYNC_MODE="bisync"
+```
+
+## Services
+
+- The unit is `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/rclonex-<pair>.service`.
+  `RCLONEX_UNIT_DIR` overrides the directory for tests. The first line is
+  `# Managed by rclonex`, and rclonex only modifies or removes units that have
+  this marker.
+- The unit holds no rclone flags. Its command is
+  `ExecStart=<abs path to $RCLONEX_ROOT/rclonex> mount --foreground <pair>`,
+  so the pair file is the only source of settings. After the pair file changes,
+  `service restart` applies the edit. Escape arguments for systemd: double
+  `%` and `$`, and quote values containing whitespace, quotes, `\`, or `;`.
+- Unit body: `Type=notify`, `Restart=on-failure`, and
+  `WantedBy=default.target`. There is no `After=`/`Wants=network-online.target`,
+  because that target belongs to the system manager and a user unit can't order
+  against it; `Restart=on-failure` covers login before the network is ready.
+  There is no `ExecStop`, because rclone unmounts on SIGTERM.
+- Write to a temp file in the unit directory, then `mv -n`. Run
+  `systemctl --user daemon-reload` after every write or removal. `enable`
+  creates LOCAL if it is missing and refuses a LOCAL that is not empty.
+- Without linger, user services start only at login. `check` and
+  `service enable` report this and print `loginctl enable-linger "$USER"`; they
+  never run it.
+
+## install.sh
+
+Run it from a clone: `./install.sh [--bin-dir DIR] [--force] [--uninstall]`.
+
+- It refuses to run as root.
+- It symlinks `<repo>/rclonex` to `${RCLONEX_BIN_DIR:-$HOME/.local/bin}/rclonex`.
+  An existing file or link is replaced only with `--force`, or when the link
+  already points to this repo.
+- It creates the config dir and an empty `pairs.d/` if missing, and never
+  touches existing config.
+- It warns, without failing, when the bin dir is not on `PATH` or when
+  `rclone` or `fusermount3`/`fusermount` is missing. It never installs rclone.
+- `--uninstall` removes the link only if it points to this repo. It never
+  deletes config or units, but prints how to remove them (`service disable`,
+  then the config dir).
+- It is standalone: it carries its own small log helpers and does not source
+  `lib/`.
+
+## Conventions
+
+- Logs go to stderr through `log_info`/`log_warn`/`log_error`/`log_success`.
+  Data (`list`, `--porcelain`, `status`) goes to stdout.
+- Colors respect `NO_COLOR` and `FORCE_COLOR`: stderr's TTY decides colors for
+  logs, stdout's TTY decides them for tables.
+- Prompts go through `lib/prompt.sh` (`ask_text`, `ask_confirm`,
+  `ask_choice`) and never write to stdout. whiptail is used when it is
+  installed, stdin and stdout are TTYs, and `TERM` is usable. Otherwise the
+  basic backend is used. `RCLONEX_PROMPT=basic|whiptail` forces one. See
+  `lib/AGENTS.md`.
+
+## Validation
+
+Follow the checklist in `AGENTS.md`. In addition:
+
+- Run `shellcheck -x` from the repo root so `source` paths resolve.
+- Run behavioral checks only in a temp `HOME` with mocked `rclone`,
+  `systemctl`, `fusermount3`, and `loginctl` that log their arguments to a
+  file, then assert on that log.
+- Check `README.md` and this file against the change.
+
+## Suggested implementation order
+
+1. `lib/color.sh`, `lib/log.sh`, `rclonex`, `cmd/main.sh`, `cmd/help.sh`
+2. `lib/pairs.sh` (parser and validation), `lib/prompt.sh` with
+   `__prompt-basic.sh`, then `list`, `add`, `remove`, `edit`
+3. `lib/rclone.sh`, then `check` and `sync`
+4. `mount`, `unmount`, then `lib/systemd.sh` and `service`
+5. `install.sh`, `README.md`
+6. `lib/__prompt-whiptail.sh` (no command changes needed)
