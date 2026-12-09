@@ -10,8 +10,9 @@ spec into shippable steps and fill in the details it leaves open.
 | 1 | `feature/core` | [01-core.md](01-core.md) | — |
 | 2 | `feature/pairs` | [02-pairs.md](02-pairs.md) | 1 |
 | 3 | `feature/sync-check` | [03-sync-check.md](03-sync-check.md) | 2 |
-| 4 | `feature/mount-service` | [04-mount-service.md](04-mount-service.md) | 3 |
-| 5 | `feature/install` | [05-install.md](05-install.md) | 4 |
+| 4a | `feature/mount` | [04a-mount.md](04a-mount.md) | 3 |
+| 4b | `feature/service` | [04b-service.md](04b-service.md) | 4a |
+| 5 | `feature/install` | [05-install.md](05-install.md) | 4b |
 | 6 | `feature/whiptail` | [06-whiptail.md](06-whiptail.md) | 2 (merged after 5) |
 
 ## Rules for every branch
@@ -23,8 +24,8 @@ spec into shippable steps and fill in the details it leaves open.
   its own commands to both.
 - Everything that needs mount or systemd state (`list` MOUNTED/SERVICE
   columns, `remove`, the `edit` restart warning, and the unit, linger and
-  fusermount checks in `check`) lands in step 4, when the libraries that own
-  that state exist.
+  fusermount checks in `check`) lands in step 4 (4a for mounts, 4b for
+  units), when the libraries that own that state exist.
 - When a branch pins down behavior that `CLAUDE.md` leaves open, update
   `CLAUDE.md` in the same branch. `README.md` is written in step 5 and kept in
   sync after that.
@@ -58,12 +59,13 @@ that introduces them. Confirmed ones are marked.
 | D1 | **Confirmed.** Public pair functions follow the `pair_*` prefix rule: `pair_load`, not `load_pair` as in the `AGENTS.md` examples. The examples are updated to match. | 02 |
 | D2 | **Confirmed.** `edit` edits a temporary copy and replaces the pair file only after the copy validates, so a broken edit never lands. | 02 |
 | D3 | **Confirmed.** `LOCAL` may not be `/` or `$HOME` itself, because a `pull` there would delete user data. | 02 |
-| D4 | **Confirmed.** `remove` moves from step 2 to step 4, because it must refuse mounted pairs and pairs with units. | 02, 04 |
-| D5 | A new `lib/fuse.sh` owns finding `fusermount3`/`fusermount`, detecting mount points (`mountpoint -q`), and unmounting. No existing library owns this. | 04 |
+| D4 | **Confirmed.** `remove` moves from step 2 to step 4b, because it must refuse mounted pairs and pairs with units. | 02, 04b |
+| D5 | **Confirmed.** A new `lib/fuse.sh` owns finding `fusermount3`/`fusermount`, detecting mount points (`mountpoint -q`), and unmounting, so a future FUSE change stays in one library. | 04a |
 | D6 | ~~`mountpoint` is added to the list of mocked executables.~~ Resolved: the step 1 harness mocks it from the start. | 01 |
 | D7 | **Confirmed.** `sync` checks that the remote exists and is reachable before running, and on a `bisync` failure prints a hint about `--resync` without adding it. | 03 |
-| D8 | `mount` creates a missing `LOCAL` the same way `service enable` does. | 04 |
+| D8 | **Confirmed.** `mount` creates a missing `LOCAL` and refuses a non-empty one, the same way `service enable` does. | 04a |
 | D9 | **Confirmed.** `--resync` on a pair whose mode is not `bisync` is a usage error (exit 2). | 03 |
-| D10 | Units get `RestartSec=10s`. With the systemd default of 100ms, a login before the network is up uses up the start limit in under a second and the unit fails for good. | 04 |
-| D11 | `mount` lets a pair whose service is active through when the process runs inside that very unit (checked through `/proc/self/cgroup`). Otherwise the service's own `ExecStart` would be refused while the unit is `activating`. | 04 |
-| D12 | `service enable` and `check` warn when rclone's directory is not on the systemd user manager's `PATH`, for example rclone installed in `~/.local/bin`. | 04 |
+| D10 | **Confirmed.** Units get `RestartSec=10s`, hard-coded for now (a CLI option may make it configurable later). With the systemd default of 100ms, a start before the network is up uses up the start limit in under a second and the unit fails for good. | 04b |
+| D11 | **Confirmed.** `mount` lets a pair whose service is active through when the process runs inside that very unit (checked through `/proc/self/cgroup`, overridable with `RCLONEX_CGROUP_FILE` for tests). Otherwise the service's own `ExecStart` would be refused while the unit is `activating`. | 04b |
+| D12 | **Confirmed.** `service enable` and `check` warn when rclone's directory is not on the systemd user manager's `PATH`, for example rclone installed in `~/.local/bin`. | 04b |
+| D13 | **Confirmed.** Sync pairs and mount pairs are separate, decided by `SYNC_MODE`: set means a sync pair (`mount` and `service enable` refuse it), empty means a mount pair (`sync` refuses it). `sync` also refuses a `LOCAL` that is a mount point. An offline copy plus a mount of the same remote needs two pairs. | 04a, 04b |
