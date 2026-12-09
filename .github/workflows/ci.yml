@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ShellCheck
+        run: |
+          shellcheck --version
+          shellcheck -x \
+            rclonex cmd/*.sh lib/*.sh \
+            tests/run.sh tests/lib/*.sh tests/mocks/mock \
+            tests/test_*.sh tests/fixtures/*.sh
+
+      - name: Tests
+        run: tests/run.sh
