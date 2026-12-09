@@ -9,6 +9,10 @@ set -euo pipefail
 # first argument that does not start with "-" and contains no "/", falling
 # back to $MOCK_STATE/<name>.{out,err,status}, then to an empty reply with
 # status 0.
+#
+# Every call also writes the mock's PID to $MOCK_STATE/<name>.pid. After
+# replying, each "<key> <status>" line of <reply base>.then rewrites
+# $MOCK_STATE/<key>.status (for example, rclone.mount then "mountpoint 0").
 
 __first_word() {
     local arg
@@ -65,12 +69,34 @@ __state_base() {
     printf '%s' "$state_dir/$name"
 }
 
+# Applies the follow-up replies of a reply base, if any.
+__apply_then() {
+    local base="$1"
+    local key
+    local then_status
+
+    if [[ ! -f "$base.then" ]]; then
+        return 0
+    fi
+
+    while read -r key then_status || [[ -n "$key" ]]; do
+        if [[ -n "$key" ]]; then
+            printf '%s\n' "$then_status" > "$MOCK_STATE/$key.status"
+        fi
+    done < "$base.then"
+}
+
 main() {
     local name="${0##*/}"
     local base
     local status=0
 
     __log_call "$name" "$@"
+
+    if [[ -n "${MOCK_STATE:-}" ]]; then
+        printf '%s\n' "$$" > "$MOCK_STATE/$name.pid"
+    fi
+
     base="$(__state_base "$name" "$@")"
 
     if [[ -z "$base" ]]; then
@@ -88,6 +114,8 @@ main() {
     if [[ -f "$base.status" ]]; then
         read -r status < "$base.status" || true
     fi
+
+    __apply_then "$base"
 
     return "$status"
 }

@@ -75,6 +75,7 @@ Every test gets a fresh sandbox (`$SANDBOX`), created before it starts:
   `EDITOR`, and `RCLONEX_ROOT`/`RCLONEX_CMD`/`RCLONEX_LIB` unset.
 - `$SANDBOX/bin` first on `PATH`, linking `tests/mocks/mock` as `rclone`,
   `systemctl`, `fusermount3`, `fusermount`, `loginctl`, and `mountpoint`.
+  `mountpoint` answers 1 (not mounted) unless a test changes it.
 - The working directory is `$SANDBOX`, and stdin is `/dev/null`.
 
 **Never** reach the real tools, config, units, or remotes. If a test needs an
@@ -98,6 +99,12 @@ Set a reply with `mock_reply <key> <status> [stdout] [stderr]`:
 - A reply for the word wins over the plain name. Without either, the mock
   prints nothing and exits 0.
 
+Each call also records the mock's PID in `$MOCK_STATE/<name>.pid`, so a test
+can check that a command `exec`ed into the mock. `mock_then <key> <other key>
+<status>` adds a follow-up: after the mock answers `<key>`, the reply of
+`<other key>` gets the new status (for example, `mock_then rclone.mount
+mountpoint 0` makes the directory look mounted after `rclone mount`).
+
 Assert on calls with `assert_mock_log <line>...` (the exact full log, in
 order), `assert_no_mock_calls [name]`, or `mock_calls <name>`.
 
@@ -116,7 +123,7 @@ state files. Do not write a second mock script.
 | `assert_status <n>` | Checks `RUN_STATUS`, and shows the captured output on failure |
 | `assert_contains` / `assert_not_contains <text> <needle> [msg]` | Substring checks |
 | `assert_file` / `assert_no_file <path>` | Existence checks |
-| `assert_mock_log`, `assert_no_mock_calls`, `mock_calls`, `mock_reply` | Mock checks and setup (above) |
+| `assert_mock_log`, `assert_no_mock_calls`, `mock_calls`, `mock_reply`, `mock_then` | Mock checks and setup (above) |
 | `mock_missing <name>...` | Make executables unreachable, including a real one later on `PATH` (for "rclone missing" tests) |
 
 TTY behavior is tested through `run_tty`, which uses a pseudo-terminal

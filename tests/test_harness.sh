@@ -33,6 +33,32 @@ test_mock_missing_keeps_rclonex_working() {
     assert_contains "$RUN_STDOUT" "Usage: rclonex"
 }
 
+test_mountpoint_reports_not_mounted_by_default() {
+    run_cmd mountpoint -q -- /data
+
+    assert_status 1
+}
+
+test_mock_then_changes_another_reply() {
+    mock_then rclone.mount mountpoint 0
+    mock_then fusermount3 mountpoint 1
+
+    rclone mount od: /data
+    mountpoint -q -- /data
+
+    fusermount3 -u /data
+    run_cmd mountpoint -q -- /data
+    assert_status 1
+}
+
+test_mock_records_its_pid() {
+    local pid
+
+    pid="$(bash -c 'echo $$; exec rclone version')"
+
+    assert_eq "$pid" "$(cat "$MOCK_STATE/rclone.pid")"
+}
+
 main() {
     harness_main
 }
