@@ -8,6 +8,8 @@ rclone and the pair files only), and `sync`.
 | File | Change |
 |---|---|
 | `lib/rclone.sh` | new |
+| `lib/pairs.sh` | add `pair_skipped_files` and `pair_global_valid` for `check` |
+| `tests/lib/harness.sh` | add `mock_missing` (below) |
 | `cmd/check.sh`, `cmd/sync.sh` | new |
 | `cmd/main.sh`, `cmd/help.sh` | route and document `check`, `sync` |
 | `CLAUDE.md` | record D7 and D9 and the check output format |
@@ -41,13 +43,31 @@ The following are appended in a fixed order:
 
 Step 4 adds `rclone_mount_args`.
 
+## `lib/pairs.sh` additions
+
+| Function | Behavior |
+|---|---|
+| `pair_skipped_files <files_name>` | Fills the array with every `*.conf` entry in `pairs.d` (dotfiles included) that `pair_list` ignores: a symlink, a dotfile, an invalid ID, or not a regular file. Sorted. |
+| `pair_global_valid` | Parses `rclonex.conf` and validates its values (paths expanded). 0 when the file is absent. Returns 1 after logging every error. |
+
+## Harness addition: `mock_missing <name>...`
+
+A real `rclone` may sit later on `PATH` (it does on the developer machine),
+so removing the mock link is not enough to test "rclone missing".
+`mock_missing` replaces `PATH` with one sandbox directory of links to every
+executable on the original `PATH`, except the mocks and the given names.
+Mocks that are not hidden stay first.
+
 ## `cmd/check.sh`
 
 `check [<pair>] [--offline]`. It is **read-only**: it calls only
 `rclone version`, `rclone listremotes` and `rclone lsf`. It creates nothing
 and changes nothing.
 
-Output goes to stdout with one line per check. Colors follow stdout.
+Output goes to stdout with one line per check. Colors follow stdout. The
+status is padded to six characters and colored (`OK` green, `WARN` yellow,
+`FAIL` red, `SKIP`/`INFO` dim). Parser and validation errors from
+`lib/pairs.sh` go to stderr as usual, and the `FAIL` line points to them.
 
 ```
 OK    rclone 1.68.2
@@ -60,9 +80,9 @@ Checks in this step:
 
 | Check | Result |
 |---|---|
-| rclone present and version | OK, or FAIL when missing. All remote checks are then SKIP. |
+| rclone present and version | OK, or FAIL when missing. All remote checks are then SKIP. A version that cannot be parsed is WARN (`rclone (unknown version)`). |
 | `rclonex.conf` parses | OK, or FAIL (the parser errors are shown) |
-| Each pair file parses and validates | OK or FAIL |
+| Each pair file parses and validates | OK or FAIL. After a FAIL the pair's other checks are skipped silently. |
 | Skipped files in `pairs.d` (symlink, dotfile, bad ID, not regular) | WARN for each `*.conf` that is ignored. Other suffixes are silent, because renaming is how you disable a pair. |
 | Remote exists | OK, or FAIL. When the listing itself fails: FAIL once for rclone, and SKIP for each pair. |
 | Remote reachable | OK, FAIL, or SKIP with `--offline` |
@@ -71,7 +91,9 @@ Checks in this step:
 | `SYNC_MODE` | INFO line `sync mode: none` when empty (not a failure) |
 
 - With `<pair>`, only that pair is checked, plus the global checks (rclone and
-  `rclonex.conf`). An unknown pair exits 2.
+  `rclonex.conf`). The skipped-files warnings are shown only without
+  `<pair>`. An invalid or unknown pair exits 2.
+- With no pairs, an `INFO  no pairs configured` line is printed.
 - A summary line goes to stderr (`3 OK, 1 WARN, 0 FAIL`).
 - Exit 1 on any FAIL, otherwise 0.
 - Step 4 adds fusermount, the unit, orphan and linger checks.
@@ -80,8 +102,8 @@ Checks in this step:
 
 `sync <pair>... [--dry-run] [--resync] [-y]`
 
-Validation (exit 2):
-- At least one pair, and every pair exists.
+Validation (exit 2), D7 and D9 confirmed:
+- At least one pair, and every pair exists. A pair named twice runs once.
 - Each pair loads, and its `SYNC_MODE` is set. A missing mode is reported for
   each pair, all in the same run.
 - `--resync` while any target pair is not `bisync` (D9).
@@ -101,7 +123,8 @@ Flow:
    then `ask_confirm "Proceed?" 0`. Declining logs a warning and returns 1.
 3. For each pair, continuing past failures (Multiple Targets rule):
    1. Check the remote (D7). `rclone_remote_exists` fails → `[pair] remote
-      not found`, and the pair fails. `rclone_remote_reachable` fails →
+      not found`, and the pair fails. When the listing itself fails →
+      `[pair] cannot list rclone remotes`, and the pair fails. `rclone_remote_reachable` fails →
       `[pair] remote unreachable`, and the pair fails.
    2. For `push` and `bisync`, `LOCAL` must exist as a directory, or the pair
       fails. For `pull`, rclone creates it.
@@ -132,7 +155,8 @@ Use a mock `rclone` that logs its argv, with `listremotes`, `version` and
 - `FILTER_FROM` with spaces in the path reaches rclone as a single argument.
 - Confirmation through a pty: "n" logs a warning, rclone is not called, and
   the exit is 1.
-- `check` (all OK) exits 0. Missing rclone gives FAIL and exit 1. Remote
+- `check` (all OK) exits 0. Missing rclone (`mock_missing rclone`) gives
+  FAIL and exit 1. Remote
   missing gives FAIL. `--offline` makes no `lsf` call. A bad pair file gives
   FAIL with `file:line`. A symlinked `x.conf` gives WARN. Nothing is created
   in `HOME` (compare `find` before and after).
