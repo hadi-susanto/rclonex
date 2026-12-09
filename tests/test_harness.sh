@@ -24,6 +24,17 @@ test_mock_missing_hides_mock_and_real_executable() {
     command -v cat > /dev/null
 }
 
+test_mock_missing_can_be_called_again() {
+    mock_missing fusermount3
+    mock_missing rclone
+
+    run_cmd command -v fusermount3
+    assert_status 1
+    run_cmd command -v rclone
+    assert_status 1
+    command -v cat > /dev/null
+}
+
 test_mock_missing_keeps_rclonex_working() {
     mock_missing rclone
 

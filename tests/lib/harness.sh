@@ -397,7 +397,8 @@ mock_then() {
 ##
 # mock_missing <name>...
 #
-# Makes executables unreachable, even when a real one sits later on PATH:
+# Makes executables unreachable, even when a real one sits later on PATH.
+# Calling it again hides more names. The first call sets up the PATH:
 # PATH becomes the sandbox mocks (minus the given names) followed by one
 # directory of links to every other executable on the original PATH.
 #
@@ -418,8 +419,13 @@ mock_missing() {
     done
 
     for missing_name in "$@"; do
-        rm -f -- "$SANDBOX/bin/$missing_name"
+        rm -f -- "$SANDBOX/bin/$missing_name" "$missing_sys/$missing_name"
     done
+
+    # A later call only hides more names in the directory built by the first.
+    if [[ -d "$missing_sys" ]]; then
+        return 0
+    fi
 
     mkdir -p -- "$missing_sys"
     IFS=: read -ra missing_dirs <<< "$PATH"

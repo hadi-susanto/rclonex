@@ -154,6 +154,25 @@ test_sync_args_fails_without_a_mode() {
     assert_status 1
 }
 
+# shellcheck disable=SC2034 # config is read by name
+test_mount_args_use_the_cache_settings_and_no_daemon() {
+    local -A config=(
+        [REMOTE]="od:Photos" [LOCAL]="/data/my photos" [SYNC_MODE]="" [FILTER_FROM]=""
+        [MOUNT_CACHE_MODE]=writes [MOUNT_CACHE_DIR]="/c/rclone" [MOUNT_CACHE_MAX_SIZE]=1G [MOUNT_CACHE_MAX_AGE]=720h
+    )
+    local -a args=()
+
+    use_lib rclone
+
+    rclone_mount_args config args
+    assert_eq "mount|od:Photos|/data/my photos|--vfs-cache-mode|writes|--cache-dir|/c/rclone|--vfs-cache-max-size|1G|--vfs-cache-max-age|720h" "$(IFS='|'; printf '%s' "${args[*]}")"
+
+    config[FILTER_FROM]="/f/my filters.txt"
+    rclone_mount_args config args
+    assert_eq "--filter-from|/f/my filters.txt" "$(IFS='|'; printf '%s' "${args[*]: -2}")"
+    assert_not_contains "${args[*]}" "--daemon"
+}
+
 main() {
     harness_main
 }
