@@ -301,6 +301,7 @@ assert_mock_log() {
 # Returns:
 #   1 when a matching call was logged.
 #
+# shellcheck disable=SC2120 # the mock name is optional
 assert_no_mock_calls() {
     local name="${1:-}"
     local calls
