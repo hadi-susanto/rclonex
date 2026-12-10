@@ -1,9 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Standalone installer: links <repo>/rclonex into a bin directory and creates
-# the config directory. It sources nothing from lib/, so it carries its own
-# small log helpers with the same prefixes and color rules.
+# Bootstrap installer for rclonex. Without a clone:
+#   curl -fsSL https://raw.githubusercontent.com/hadi-susanto/rclonex/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/hadi-susanto/rclonex/main/install.sh | bash -s -- --force
+# It clones the repository into ./rclonex (or --dir), or fast-forwards an
+# existing clone there, then links rclonex into ~/.local/bin. Inside a clone,
+# ./install.sh uses that clone instead.
+#
+# It runs before the repository exists, so it sources nothing from lib/ and
+# carries its own small log helpers with the same prefixes and color rules.
+# It never uses sudo and never installs packages.
+
+__REPO_SLUG="hadi-susanto/rclonex"
+__SSH_URL="git@github.com:${__REPO_SLUG}.git"
+__HTTPS_URL="https://github.com/${__REPO_SLUG}.git"
 
 # Same rules as lib/color.sh: a non-empty NO_COLOR disables colors, a set and
 # non-zero FORCE_COLOR enables them, otherwise stderr's TTY decides.
@@ -91,18 +102,23 @@ __refuse_root() {
 
 __usage() {
     cat <<'EOF'
-Usage: ./install.sh [--bin-dir DIR] [--force]
-       ./install.sh --uninstall [--bin-dir DIR]
+Usage: curl -fsSL https://raw.githubusercontent.com/hadi-susanto/rclonex/main/install.sh | bash [-s -- OPTIONS]
+       ./install.sh [OPTIONS]          (inside a clone: uses that clone)
 
-Links rclonex into a bin directory and creates the config directory.
-Run it from a clone of the repository, as your own user (never with sudo).
+Clones rclonex into ./rclonex under the current directory (or updates the
+clone already there), links rclonex into a bin directory, and creates the
+config directory. Services run from the clone, so keep it where it is.
+Never needs sudo.
 
 Options:
+  --dir DIR       Where to clone (default: $RCLONEX_DIR, else ./rclonex)
+  --branch B      Branch for a fresh clone (default: $RCLONEX_BRANCH, else
+                  the repository's default branch)
   --bin-dir DIR   Where to create the rclonex link
                   (default: $RCLONEX_BIN_DIR, else ~/.local/bin)
   --force         Replace a file or a foreign link at the link path
-  --uninstall     Remove the link if it points to this repository
-                  (config and services are kept)
+  --uninstall     Remove the link if it points to an rclonex clone
+                  (the clone, config, and services are kept)
   -h, --help      Show this help
 EOF
 }
@@ -118,6 +134,8 @@ __parse_args() {
 
     options_ref=(
         [BIN_DIR]=""
+        [BRANCH]=""
+        [DIR]=""
         [FORCE]=0
         [HELP]=0
         [UNINSTALL]=0
@@ -126,14 +144,19 @@ __parse_args() {
 
     while (( $# > 0 )); do
         case "$1" in
-            --bin-dir)
-                if (( $# < 2 )) || [[ "$2" == -* ]]; then
-                    __log_error "Option --bin-dir requires a value"
+            --dir | --branch | --bin-dir)
+                if (( $# < 2 )) || [[ -z "$2" || "$2" == -* ]]; then
+                    __log_error "Option $1 requires a value"
 
                     return 2
                 fi
 
-                options_ref[BIN_DIR]="$2"
+                case "$1" in
+                    --dir) options_ref[DIR]="$2" ;;
+                    --branch) options_ref[BRANCH]="$2" ;;
+                    --bin-dir) options_ref[BIN_DIR]="$2" ;;
+                esac
+
                 shift 2
                 ;;
 
@@ -178,22 +201,22 @@ __validate_options() {
     local -n args_ref="$args_name"
 
     if (( ${#args_ref[@]} > 0 )); then
-        __log_error "install.sh takes no arguments: ${args_ref[*]} (see './install.sh --help')"
+        __log_error "install.sh takes no arguments: ${args_ref[*]} (see 'install.sh --help')"
 
         return 2
     fi
 }
 
-# Prints the absolute bin directory (D25): --bin-dir, else RCLONEX_BIN_DIR,
-# else ~/.local/bin.
-__bin_dir() {
-    local dir="$1"
+# Prints the directory of this script when it is run as a file next to an
+# rclonex entrypoint (local mode, D31). Fails when piped or run as a copy.
+__local_repo() {
+    local source="${BASH_SOURCE[0]:-}"
+    local dir
 
-    if [[ -z "$dir" ]]; then
-        dir="${RCLONEX_BIN_DIR:-$HOME/.local/bin}"
-    fi
-
-    readlink -m -- "$dir"
+    [[ -n "$source" && -f "$source" ]] || return 1
+    dir="$(dirname -- "$(readlink -f -- "$source")")"
+    [[ -f "$dir/rclonex" ]] || return 1
+    printf '%s\n' "$dir"
 }
 
 __config_dir() {
@@ -204,15 +227,87 @@ __unit_dir() {
     printf '%s\n' "${RCLONEX_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"
 }
 
-# Succeeds when path is a symlink that resolves to target.
-__links_to() {
-    local path="$1"
-    local target="$2"
-    local resolved
+# Succeeds when dir is a git clone whose origin is the rclonex repository.
+__is_rclonex_clone() {
+    local dir="$1"
+    local url
 
-    [[ -L "$path" ]] || return 1
-    resolved="$(readlink -f -- "$path")" || return 1
-    [[ "$resolved" == "$target" ]]
+    [[ -e "$dir/.git" ]] || return 1
+    command -v git > /dev/null 2>&1 || return 1
+    url="$(git -C "$dir" config --get remote.origin.url </dev/null 2>/dev/null)" || return 1
+    [[ "$url" == *"$__REPO_SLUG" || "$url" == *"$__REPO_SLUG.git" ]]
+}
+
+# Prints the SSH URL when GitHub accepts the user's key, else HTTPS (D28).
+# stdin is /dev/null: when piped, the script itself is on stdin.
+__clone_url() {
+    local output=""
+
+    if command -v ssh > /dev/null 2>&1; then
+        # GitHub closes the session after authenticating, so ssh exits 1.
+        output="$(ssh -T -o BatchMode=yes -o ConnectTimeout=10 \
+            -o StrictHostKeyChecking=accept-new git@github.com </dev/null 2>&1)" || true
+    fi
+
+    if [[ "$output" == *"successfully authenticated"* ]]; then
+        __log_info "GitHub SSH access found; cloning over SSH"
+        printf '%s\n' "$__SSH_URL"
+
+        return 0
+    fi
+
+    __log_info "No GitHub SSH access; cloning over HTTPS"
+    printf '%s\n' "$__HTTPS_URL"
+}
+
+# Clones the repository into dir, or fast-forwards the rclonex clone already
+# there (D30). The branch only applies to a fresh clone.
+__fetch_repo() {
+    local dir="$1"
+    local branch="$2"
+    local url
+    local -a clone_args=()
+
+    if ! command -v git > /dev/null 2>&1; then
+        __log_error "git is required to install rclonex (for example: sudo apt install git)"
+
+        return 1
+    fi
+
+    if __is_rclonex_clone "$dir"; then
+        if [[ -n "$branch" ]]; then
+            __log_warn "--branch is ignored for an existing clone; switch branches with git"
+        fi
+
+        __log_info "Updating the clone in $dir"
+
+        if ! git -C "$dir" pull --ff-only </dev/null; then
+            __log_error "Cannot update $dir; resolve it with git and run install.sh again"
+
+            return 1
+        fi
+
+        return 0
+    fi
+
+    if [[ -e "$dir" || -L "$dir" ]]; then
+        __log_error "$dir exists and is not an rclonex clone; move it away or pass --dir"
+
+        return 1
+    fi
+
+    if [[ -n "$branch" ]]; then
+        clone_args+=(--branch "$branch")
+    fi
+
+    url="$(__clone_url)"
+    __log_info "Cloning $url into $dir"
+
+    if ! git clone "${clone_args[@]}" -- "$url" "$dir" </dev/null; then
+        __log_error "Cannot clone $url"
+
+        return 1
+    fi
 }
 
 # Fills pairs_name with the pairs of managed rclonex units.
@@ -242,15 +337,15 @@ __managed_unit_pairs() {
     done
 }
 
-# Creates or keeps the link at link_path. Fails without --force when
-# something else is there, and always fails on a directory.
+# Creates or keeps the link. Fails without --force when something else is
+# there, and always fails on a directory.
 __place_link() {
     local link="$1"
     local target="$2"
     local force="$3"
     local current=""
 
-    if __links_to "$link" "$target"; then
+    if [[ -L "$link" && "$(readlink -f -- "$link" || true)" == "$target" ]]; then
         __log_info "already installed: $link -> $target"
 
         return 0
@@ -314,12 +409,14 @@ __install() {
     local repo="$1"
     local bin_dir="$2"
     local force="$3"
-    local target="$repo/rclonex"
+    local target
     local link="$bin_dir/rclonex"
     local config_dir
 
-    if [[ ! -f "$target" ]]; then
-        __log_error "$target not found; run install.sh from a clone of the repository"
+    target="$(readlink -f -- "$repo/rclonex" || true)"
+
+    if [[ -z "$target" || ! -f "$target" ]]; then
+        __log_error "$repo/rclonex not found; is $repo an rclonex clone?"
 
         return 1
     fi
@@ -349,49 +446,58 @@ __install() {
     __check_tools "$bin_dir"
 
     __log_success "Installed $link -> $target"
+    __log_info "rclonex runs from $repo; services use it too, so do not move or delete it"
     __log_info "Next: 'rclonex add <pair>' to define a pair, then 'rclonex check'"
 }
 
+# Removes the link when it points into the local clone or any rclonex clone
+# (D32), then prints how to remove the rest.
 __uninstall() {
-    local repo="$1"
+    local local_repo="$1"
     local bin_dir="$2"
-    local force="$3"
-    local target="$repo/rclonex"
     local link="$bin_dir/rclonex"
+    local resolved
+    local repo
     local -a pairs=()
     local pair
     local config_dir
 
-    if (( force )); then
-        __log_warn "--force has no effect with --uninstall"
+    if [[ ! -e "$link" && ! -L "$link" ]]; then
+        __log_info "Not installed: $link does not exist"
+
+        return 0
     fi
 
-    if __links_to "$link" "$target"; then
-        if ! rm -- "$link"; then
-            __log_error "Cannot remove $link"
+    resolved="$(readlink -f -- "$link" || true)"
+    repo="$(dirname -- "$resolved")"
 
-            return 1
-        fi
-
-        __log_success "Removed $link"
-    elif [[ ! -e "$link" && ! -L "$link" ]]; then
-        __log_info "Not installed: $link does not exist"
-    else
-        __log_error "$link does not point to $target; not removing it"
+    if [[ ! -L "$link" || "${resolved##*/}" != "rclonex" ]] \
+        || { [[ "$repo" != "$local_repo" ]] && ! __is_rclonex_clone "$repo"; }; then
+        __log_error "$link does not point into an rclonex clone; not removing it"
 
         return 1
     fi
 
+    if ! rm -- "$link"; then
+        __log_error "Cannot remove $link"
+
+        return 1
+    fi
+
+    __log_success "Removed $link"
+
     __managed_unit_pairs pairs
-    config_dir="$(__config_dir)"
 
     if (( ${#pairs[@]} > 0 )); then
-        __log_warn "These services run $target and break if $repo is deleted:"
+        __log_warn "These services run $repo/rclonex and break if $repo is deleted:"
 
         for pair in "${pairs[@]}"; do
-            __log_info "  $target service disable $pair"
+            __log_info "  $repo/rclonex service disable $pair"
         done
     fi
+
+    __log_info "The clone is kept; to delete it: rm -r $repo"
+    config_dir="$(__config_dir)"
 
     if [[ -d "$config_dir" ]]; then
         __log_info "Config is kept; to delete it: rm -r $config_dir"
@@ -402,7 +508,10 @@ __uninstall() {
 main() {
     local -A options=()
     local -a args=()
+    local local_repo=""
     local repo
+    local dir
+    local branch
     local bin_dir
 
     __parse_args options args "$@" || return $?
@@ -415,26 +524,42 @@ main() {
 
     __validate_options options args || return $?
 
-    repo="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
+    dir="${options[DIR]:-${RCLONEX_DIR:-$PWD/rclonex}}"
+    branch="${options[BRANCH]:-${RCLONEX_BRANCH:-}}"
+    bin_dir="${options[BIN_DIR]:-${RCLONEX_BIN_DIR:-$HOME/.local/bin}}"
 
-    if ! bin_dir="$(__bin_dir "${options[BIN_DIR]}")" || [[ -z "$bin_dir" ]]; then
-        __log_error "Cannot resolve the bin directory"
-
-        return 1
-    fi
+    # D25: only the resolved paths are used from here on.
+    dir="$(readlink -m -- "$dir")"
+    bin_dir="$(readlink -m -- "$bin_dir")"
+    local_repo="$(__local_repo || true)"
 
     if (( options[UNINSTALL] )); then
-        __uninstall "$repo" "$bin_dir" "${options[FORCE]}"
+        if (( options[FORCE] )) || [[ -n "${options[BRANCH]}" ]]; then
+            __log_warn "--force and --branch have no effect with --uninstall"
+        fi
+
+        __uninstall "$local_repo" "$bin_dir"
 
         return $?
+    fi
+
+    if [[ -n "$local_repo" ]]; then
+        if [[ -n "${options[DIR]}${options[BRANCH]}" ]]; then
+            __log_warn "--dir and --branch are ignored: using the clone at $local_repo"
+        fi
+
+        repo="$local_repo"
+    else
+        __fetch_repo "$dir" "$branch" || return $?
+        repo="$dir"
     fi
 
     __install "$repo" "$bin_dir" "${options[FORCE]}"
 }
 
-# Guards and main run only when executed, so tests can source this file and
-# call the guards with fake values (D20).
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+# Runs when executed or piped into bash (BASH_SOURCE is empty then), but not
+# when sourced, so tests can call the guards with fake values (D20).
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "$0" ]]; then
     __require_bash "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}" || exit 1
     __refuse_root "$EUID" || exit 1
     main "$@"
