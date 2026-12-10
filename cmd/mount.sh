@@ -9,6 +9,8 @@ source "$RCLONEX_LIB/pairs.sh"
 source "$RCLONEX_LIB/rclone.sh"
 # shellcheck source=lib/fuse.sh
 source "$RCLONEX_LIB/fuse.sh"
+# shellcheck source=lib/systemd.sh
+source "$RCLONEX_LIB/systemd.sh"
 
 # shellcheck disable=SC2034 # namerefs write to the caller's arrays
 __parse_args() {
@@ -144,6 +146,13 @@ main() {
     pair="${args[0]}"
     pair_load "$pair" config || return 1
     __check_tools "$pair" "${config[REMOTE]}" || return 1
+
+    # The unit's own ExecStart runs this while the unit is activating (D11).
+    if unit_is_active "$pair" && ! unit_is_self "$pair"; then
+        log_error "[$pair] mounted by its service; use 'rclonex service restart|disable $pair'"
+
+        return 1
+    fi
 
     if fuse_is_mounted "${config[LOCAL]}"; then
         log_error "[$pair] LOCAL ${config[LOCAL]} is already a mount point"

@@ -16,6 +16,7 @@ __healthy() {
     __put docs.conf "REMOTE=od:Docs"$'\n'"LOCAL=$SANDBOX/docs"$'\n'"SYNC_MODE=bisync"$'\n'
     mock_reply rclone.version 0 $'rclone v1.68.2\n- os/version: test\n'
     mock_reply rclone.listremotes 0 $'od:\n'
+    mock_reply loginctl 0 $'yes\n'
 }
 
 test_all_ok_exits_zero() {
@@ -30,8 +31,10 @@ OK    mountpoint
 OK    docs: pair file
 OK    docs: remote 'od' configured
 OK    docs: remote 'od' reachable
-OK    docs: LOCAL $SANDBOX/docs" "$RUN_STDOUT"
-    assert_contains "$RUN_STDERR" "7 OK, 0 WARN, 0 FAIL"
+OK    docs: LOCAL $SANDBOX/docs
+OK    systemd user manager
+OK    linger enabled (services start at boot)" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "9 OK, 0 WARN, 0 FAIL"
 }
 
 test_missing_rclone_fails_and_skips_remote_checks() {
@@ -222,7 +225,8 @@ test_check_creates_nothing_and_calls_only_read_commands() {
     assert_status 0
     assert_eq "$before" "$(find "$HOME" "$SANDBOX/docs" | sort)" "check changed the sandbox"
     assert_not_contains "$(mock_calls rclone)" "rclone sync"
-    assert_no_mock_calls systemctl
+    assert_eq "systemctl --user show-environment" "$(mock_calls systemctl)"
+    assert_not_contains "$(mock_calls loginctl)" "enable-linger"
 }
 
 test_colors_follow_stdout() {

@@ -24,9 +24,9 @@ test_table_shows_pairs_with_header() {
     rclonex_run list
 
     assert_status 0
-    assert_eq "PAIR    REMOTE              LOCAL         SYNC    MOUNTED
-docs    onedrive:Documents  ~/Documents   bisync  no
-photos  gdrive:Photos       /data/photos  -       no" "$RUN_STDOUT"
+    assert_eq "PAIR    REMOTE              LOCAL         SYNC    MOUNTED  ENABLED  ACTIVE
+docs    onedrive:Documents  ~/Documents   bisync  no       -        -
+photos  gdrive:Photos       /data/photos  -       no       -        -" "$RUN_STDOUT"
 }
 
 test_porcelain_is_tab_separated_raw_and_uncolored() {
@@ -37,7 +37,7 @@ test_porcelain_is_tab_separated_raw_and_uncolored() {
     rclonex_run list --porcelain
 
     assert_status 0
-    assert_eq "docs"$'\t'"onedrive:Documents"$'\t'"$HOME/Documents"$'\t'"bisync"$'\t'"no"$'\n'"photos"$'\t'"gdrive:Photos"$'\t'"/data/photos"$'\t'$'\t'"no" "$RUN_STDOUT"
+    assert_eq "docs"$'\t'"onedrive:Documents"$'\t'"$HOME/Documents"$'\t'"bisync"$'\t'"no"$'\t-\t-\n'"photos"$'\t'"gdrive:Photos"$'\t'"/data/photos"$'\t'$'\t'"no"$'\t-\t-' "$RUN_STDOUT"
     assert_not_contains "$RUN_STDOUT" $'\e['
 }
 
@@ -57,7 +57,7 @@ test_invalid_pair_is_skipped_with_warning() {
     rclonex_run list --porcelain
 
     assert_status 0
-    assert_eq "good"$'\t'"od:"$'\t'"/data/good"$'\t'$'\t'"no" "$RUN_STDOUT"
+    assert_eq "good"$'\t'"od:"$'\t'"/data/good"$'\t'$'\t'"no"$'\t-\t-' "$RUN_STDOUT"
     assert_contains "$RUN_STDERR" "[WARN] [bad] invalid"
     assert_contains "$RUN_STDERR" "LOCAL is required"
 }
@@ -99,7 +99,7 @@ test_mounted_column_shows_yes() {
 
     rclonex_run list --porcelain
 
-    assert_eq "docs"$'\t'"od:"$'\t'"/data/docs"$'\t'$'\t'"yes" "$RUN_STDOUT"
+    assert_eq "docs"$'\t'"od:"$'\t'"/data/docs"$'\t'$'\t'"yes"$'\t-\t-' "$RUN_STDOUT"
 }
 
 main() {

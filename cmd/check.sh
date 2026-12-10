@@ -11,6 +11,8 @@ source "$RCLONEX_LIB/pairs.sh"
 source "$RCLONEX_LIB/rclone.sh"
 # shellcheck source=lib/fuse.sh
 source "$RCLONEX_LIB/fuse.sh"
+# shellcheck source=lib/systemd.sh
+source "$RCLONEX_LIB/systemd.sh"
 
 # shellcheck disable=SC2034,SC2153 # namerefs write to the caller's arrays
 __parse_args() {
@@ -304,6 +306,126 @@ __check_pair() {
     fi
 }
 
+# Checks one rclonex-*.service file. Sets the ENABLED flag in state_name
+# when the unit is enabled.
+# shellcheck disable=SC2034,SC2178 # unit_state_ref writes to the caller's array
+__check_unit() {
+    local counts_name="$1"
+    local state_name="$2"
+    local file="$3"
+    local manager="$4"
+    local -n unit_state_ref="$state_name"
+    local -A state=()
+    local pair
+    local exec_path=""
+    local detail=""
+
+    pair="$(unit_pair_name "$file")"
+
+    if [[ -L "$file" ]] || ! unit_is_managed "$file"; then
+        __report "$counts_name" WARN "${file##*/} is not managed by rclonex (left alone)"
+
+        return 0
+    fi
+
+    if (( manager )); then
+        unit_state "$pair" state
+        detail=" (${state[ENABLED]}, ${state[ACTIVE]})"
+
+        if [[ "${state[ENABLED]}" == "enabled" ]]; then
+            unit_state_ref[ENABLED]=1
+        fi
+    fi
+
+    if ! unit_exec_path "$file" exec_path || [[ ! -x "$exec_path" ]]; then
+        __report "$counts_name" FAIL "$pair: service runs ${exec_path:-nothing}, which is missing (repo moved? run 'rclonex service enable $pair' again)"
+    else
+        __report "$counts_name" OK "$pair: service$detail"
+    fi
+
+    if ! pair_exists "$pair"; then
+        __report "$counts_name" WARN "$pair: orphan service without a pair file (run 'rclonex service disable $pair')"
+    fi
+}
+
+# Warns about what the user manager does not share with this shell (D12,
+# D18).
+__check_manager_env() {
+    local counts_name="$1"
+    local rclone_bin
+    local manager_path=""
+    local manager_config=""
+
+    if rclone_bin="$(command -v rclone 2>/dev/null)" && unit_manager_env PATH manager_path \
+        && [[ ":$manager_path:" != *":${rclone_bin%/*}:"* ]]; then
+        __report "$counts_name" WARN "rclone (${rclone_bin%/*}) is not on the systemd user manager's PATH; services will not find it"
+    fi
+
+    if [[ -n "${RCLONE_CONFIG:-}" ]] && unit_manager_env RCLONE_CONFIG manager_config \
+        && [[ "$manager_config" != "$RCLONE_CONFIG" ]]; then
+        if [[ -z "$manager_config" ]]; then
+            manager_config="the default rclone config"
+        fi
+
+        __report "$counts_name" WARN "RCLONE_CONFIG differs for the systemd user manager; services use $manager_config"
+    fi
+}
+
+# Checks the user manager, rclonex units (all, or only the given pair's),
+# linger, and the manager's environment.
+__check_services() {
+    local counts_name="$1"
+    local pair="$2"
+    local -a files=()
+    local -A state=([ENABLED]=0)
+    local manager=0
+    local file
+    local linger_level="INFO"
+
+    if [[ -n "$pair" ]]; then
+        file="$(unit_path "$pair")"
+
+        if [[ -e "$file" || -L "$file" ]]; then
+            files=("$file")
+        fi
+    else
+        unit_list_files files
+    fi
+
+    if unit_manager_available; then
+        manager=1
+        __report "$counts_name" OK "systemd user manager"
+    elif (( ${#files[@]} > 0 )); then
+        __report "$counts_name" WARN "systemd user manager unreachable; service state checks skipped"
+    else
+        __report "$counts_name" INFO "systemd user manager unreachable"
+    fi
+
+    for file in "${files[@]}"; do
+        __check_unit "$counts_name" state "$file" "$manager"
+    done
+
+    if (( ! manager )); then
+        __report "$counts_name" SKIP "linger (user manager unreachable)"
+
+        return 0
+    fi
+
+    if linger_enabled; then
+        __report "$counts_name" OK "linger enabled (services start at boot)"
+    else
+        if (( state[ENABLED] )); then
+            linger_level="WARN"
+        fi
+
+        __report "$counts_name" "$linger_level" "linger is off: services start only at login (to start them at boot: loginctl enable-linger \"\$USER\")"
+    fi
+
+    if (( ${#files[@]} > 0 )); then
+        __check_manager_env "$counts_name"
+    fi
+}
+
 # shellcheck disable=SC2034 # arrays are filled and read through namerefs
 main() {
     local -A options=()
@@ -340,6 +462,8 @@ main() {
     for pair in "${pairs[@]}"; do
         __check_pair counts state "$pair" "${options[OFFLINE]}"
     done
+
+    __check_services counts "${args[0]:-}"
 
     summary="${counts[OK]} OK, ${counts[WARN]} WARN, ${counts[FAIL]} FAIL"
 

@@ -7,6 +7,8 @@ source "$RCLONEX_LIB/log.sh"
 source "$RCLONEX_LIB/pairs.sh"
 # shellcheck source=lib/fuse.sh
 source "$RCLONEX_LIB/fuse.sh"
+# shellcheck source=lib/systemd.sh
+source "$RCLONEX_LIB/systemd.sh"
 
 # shellcheck disable=SC2034 # namerefs write to the caller's arrays
 __parse_args() {
@@ -91,6 +93,12 @@ main() {
 
     pair="${args[0]}"
     pair_load "$pair" config || return 1
+
+    if unit_is_active "$pair"; then
+        log_error "[$pair] mounted by its service; use 'rclonex service disable|restart $pair'"
+
+        return 1
+    fi
 
     if ! fuse_is_mounted "${config[LOCAL]}"; then
         log_info "[$pair] not mounted"
