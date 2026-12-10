@@ -270,12 +270,16 @@ __help_check() {
 Usage: rclonex check [<pair>] [--offline]
 
 Read-only health check. Prints one line per check (OK, WARN, FAIL, SKIP,
-INFO) and a summary on stderr: rclone and its version, rclonex.conf, ignored
-files in pairs.d, and for each pair its file, remote (configured and
-reachable), LOCAL directory, and FILTER_FROM file.
+INFO) and a summary on stderr: rclone and its version, fusermount3 and
+mountpoint, rclonex.conf, ignored files in pairs.d, and for each pair its
+file, remote (configured and reachable), LOCAL directory, and FILTER_FROM
+file. Then services: the systemd user manager, each rclonex unit (its
+command exists, orphan units), linger, and the manager's PATH and
+RCLONE_CONFIG.
 
 Arguments:
-  <pair>        Check only this pair (plus rclone and rclonex.conf)
+  <pair>        Check only this pair and its unit (plus rclone, fuse, and
+                rclonex.conf)
 
 Options:
   --offline     Skip the reachability checks (no network)
