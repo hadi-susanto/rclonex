@@ -17,7 +17,7 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh` and its backends, no `exit`, results through namerefs |
 | `tests/AGENTS.md` | Test suite: runner, sandbox, mocks, asserts, one file per area, Ctrl+C handling |
 | `README.md` | User docs: install, quick start, config format, commands |
-| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D18) |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D25) |
 
 Status: new project. This file is the design spec until the code exists. Once a
 part is implemented the source is authoritative: update this file and
@@ -70,7 +70,9 @@ tests/fixtures/          # fixture test files for the runner's own tests
   is called through a symlink, so it resolves its real location with
   `readlink -f "${BASH_SOURCE[0]}"`. It exports `RCLONEX_ROOT`, `RCLONEX_CMD`
   (`$RCLONEX_ROOT/cmd`), and `RCLONEX_LIB` (`$RCLONEX_ROOT/lib`), then runs
-  `exec bash "$RCLONEX_CMD/main.sh" "$@"`. It contains no other logic.
+  `exec bash "$RCLONEX_CMD/main.sh" "$@"`. Its only other logic is an inline
+  top-level guard that refuses Bash older than 4.4 (D19, D24): before 4.4,
+  `"${arr[@]}"` of an empty array is unbound under `set -u`.
 - `cmd/main.sh`: `__parse_args` stores the command in `options[CMD]` and
   defaults to `help`. A leading option other than `-h`/`--help` is an error.
   It passes the remaining arguments through unchanged. The `case` statement
@@ -188,7 +190,10 @@ SYNC_MODE="bisync"
 Run it from a clone: `./install.sh [--bin-dir DIR] [--force] [--uninstall]`.
 
 - It refuses to run as root.
+- It refuses Bash older than 4.4. Its guards and `main` run only when it is
+  executed, so tests can source it (D20).
 - It symlinks `<repo>/rclonex` to `${RCLONEX_BIN_DIR:-$HOME/.local/bin}/rclonex`.
+  `--bin-dir` is made absolute first (D25).
   An existing file or link is replaced only with `--force`, or when the link
   already points to this repo.
 - It creates the config dir and an empty `pairs.d/` if missing, and never

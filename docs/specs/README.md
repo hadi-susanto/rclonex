@@ -74,3 +74,10 @@ that introduces them. Confirmed ones are marked.
 | D16 | **Confirmed.** `service disable` keeps the unit file and exits 1 when `disable --now` fails (for example files still open in the mount), so a running mount never loses its unit. | 04b |
 | D17 | **Confirmed.** `service status --porcelain` prints tab-separated rows without a header, like `list --porcelain`. | 04b |
 | D18 | **Confirmed.** `service enable` and `check` warn when `RCLONE_CONFIG` is set in the shell but not (or differently) in the systemd user manager's environment, because the service would not see it. | 04b |
+| D19 | **Confirmed.** The minimum is Bash 4.4, not 4.3: before 4.4, `"${arr[@]}"` of an empty array is an unbound variable under `set -u`. The `rclonex` entrypoint and `install.sh` refuse older versions. | 05 |
+| D20 | **Confirmed.** `install.sh` runs its guards and `main` only when executed, not sourced, so tests source it and call `__refuse_root 0` and `__require_bash 4 3` (`EUID` and `BASH_VERSINFO` are read-only). | 05 |
+| D21 | **Confirmed.** A test runs every `rclonex ...` line in the README's bash blocks against the mocks and fails on exit 2, so the docs cannot drift from the CLI. Other commands in the README are not run. | 05 |
+| D22 | **Confirmed.** `install.sh --uninstall` never refuses because of units. It lists `rclonex service disable <pair>` for each managed unit and warns that deleting the clone breaks them, since units run `<repo>/rclonex` directly. | 05 |
+| D23 | **Confirmed.** When the bin dir is not on `PATH`, `install.sh` prints one generic `export PATH=...` line for `~/.bashrc` or `~/.profile`, without detecting the shell. | 05 |
+| D24 | **Confirmed.** The `rclonex` entrypoint's Bash check is an inline top-level guard, its only logic besides resolving paths. It is untested because `BASH_VERSINFO` cannot be faked; `install.sh` tests the same comparison. | 05 |
+| D25 | **Confirmed.** `install.sh` makes `--bin-dir` (and `RCLONEX_BIN_DIR`) absolute with `readlink -m` and uses only the resolved path. | 05 |
