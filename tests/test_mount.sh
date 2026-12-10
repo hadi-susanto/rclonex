@@ -172,6 +172,41 @@ test_help_forms() {
     assert_contains "$RUN_STDOUT" "Usage: rclonex mount <pair> [--foreground]"
 }
 
+test_active_service_is_refused() {
+    __pair photos
+    mock_reply systemctl.is-active 0 $'active\n'
+
+    rclonex_run mount photos
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[photos] mounted by its service"
+    assert_not_contains "$(mock_calls rclone)" "rclone mount"
+}
+
+test_the_service_itself_may_mount_while_activating() {
+    __pair photos
+    mock_reply systemctl.is-active 0 $'activating\n'
+    export RCLONEX_CGROUP_FILE="$SANDBOX/cgroup"
+    printf '0::/user.slice/user-1000.slice/user@1000.service/app.slice/rclonex-photos.service\n' > "$RCLONEX_CGROUP_FILE"
+
+    rclonex_run mount photos --foreground
+
+    assert_status 0
+    assert_contains "$(mock_calls rclone)" "rclone $(__mount_args photos)"
+}
+
+test_another_units_cgroup_does_not_count() {
+    __pair photos
+    mock_reply systemctl.is-active 0 $'activating\n'
+    export RCLONEX_CGROUP_FILE="$SANDBOX/cgroup"
+    printf '0::/user.slice/user-1000.slice/user@1000.service/app.slice/rclonex-other.service\n' > "$RCLONEX_CGROUP_FILE"
+
+    rclonex_run mount photos --foreground
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "mounted by its service"
+}
+
 main() {
     harness_main
 }

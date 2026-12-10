@@ -102,6 +102,30 @@ test_mounted_column_shows_yes() {
     assert_eq "docs"$'\t'"od:"$'\t'"/data/docs"$'\t'$'\t'"yes"$'\t-\t-' "$RUN_STDOUT"
 }
 
+test_service_columns_show_unit_state() {
+    __put docs $'REMOTE=od:\nLOCAL=/data/docs\n'
+    __put photos $'REMOTE=od:\nLOCAL=/data/photos\n'
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n' > "$RCLONEX_UNIT_DIR/rclonex-photos.service"
+    mock_reply systemctl.is-enabled 0 $'enabled\n'
+    mock_reply systemctl.is-active 0 $'active\n'
+
+    rclonex_run list --porcelain
+
+    assert_eq "docs"$'\t'"od:"$'\t'"/data/docs"$'\t\tno\t-\t-\n'"photos"$'\t'"od:"$'\t'"/data/photos"$'\t\tno\tenabled\tactive' "$RUN_STDOUT"
+}
+
+test_service_columns_show_question_marks_without_manager() {
+    __put photos $'REMOTE=od:\nLOCAL=/data/photos\n'
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n' > "$RCLONEX_UNIT_DIR/rclonex-photos.service"
+    mock_reply systemctl.show-environment 1
+
+    rclonex_run list --porcelain
+
+    assert_eq "photos"$'\t'"od:"$'\t'"/data/photos"$'\t\tno\t?\t?' "$RUN_STDOUT"
+}
+
 main() {
     harness_main
 }

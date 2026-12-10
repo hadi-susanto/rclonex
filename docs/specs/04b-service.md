@@ -11,6 +11,8 @@ and the unit, linger and `PATH` checks in `check`. Builds on 04a.
 |---|---|
 | `lib/systemd.sh` | new |
 | `cmd/service.sh`, `cmd/remove.sh` | new |
+| `lib/table.sh` | new: the table renderer moved out of `list.sh`, shared with `service status` |
+| `lib/fuse.sh` | add `fuse_prepare_mount_point` (create a missing LOCAL, refuse a non-empty one), shared by `mount` and `service enable` |
 | `cmd/mount.sh`, `cmd/unmount.sh` | add the service guards (D11) |
 | `cmd/list.sh`, `cmd/edit.sh`, `cmd/check.sh` | extend |
 | `cmd/main.sh`, `cmd/help.sh` | route and document `service`, `remove` |
@@ -136,8 +138,8 @@ All actions return 1 with a clear message when `unit_manager_available` fails
 
   | Check | Result |
   |---|---|
-  | User manager | OK, or WARN (the unit checks below become SKIP) |
-  | Each `rclonex-*.service` | unmanaged → WARN. Managed: the `ExecStart` executable is missing → FAIL (the repo moved: run `service enable` again). The pair file is missing → WARN orphan (`service disable <pair>`). |
+  | User manager | OK. When unreachable: WARN if units exist (their state and the linger/environment checks are skipped), INFO otherwise. |
+  | Each `rclonex-*.service` | unmanaged → WARN. Managed: OK with the enabled/active words, or FAIL when the `ExecStart` executable is missing (the repo moved: run `service enable` again). The pair file is missing → WARN orphan (`service disable <pair>`). These file checks run even without the user manager. |
   | Linger | OK when on. When off: WARN if any unit is enabled, INFO otherwise. Always print the `loginctl` hint, never run it. |
   | rclone in the manager's `PATH` | WARN when the directory is missing and any unit exists (D12) |
   | `RCLONE_CONFIG` | WARN when it is set in the current environment, differs in the manager's, and any unit exists (D18) |

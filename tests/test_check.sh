@@ -297,6 +297,79 @@ test_help_forms() {
     assert_contains "$RUN_STDOUT" "Usage: rclonex check [<pair>] [--offline]"
 }
 
+# __unit <pair> <exec path>: a managed unit running <exec path>.
+__unit() {
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n[Service]\nExecStart=%s mount --foreground %s\n' "$2" "$1" > "$RCLONEX_UNIT_DIR/rclonex-$1.service"
+}
+
+test_unit_checks_report_moved_repo_orphan_and_unmanaged() {
+    local before
+
+    __healthy
+    __unit docs "$RCLONEX_REPO_DIR/rclonex"
+    __unit ghost "$RCLONEX_REPO_DIR/rclonex"
+    __unit moved /old/place/rclonex
+    printf '[Unit]\n' > "$RCLONEX_UNIT_DIR/rclonex-mine.service"
+    mock_reply systemctl.is-enabled 0 $'enabled\n'
+    mock_reply systemctl.is-active 0 $'active\n'
+    mock_reply systemctl.show-environment 0 "PATH=$SANDBOX/bin"$'\n'
+    before="$(find "$HOME" | sort)"
+
+    rclonex_run check --offline
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "OK    docs: service (enabled, active)"
+    assert_contains "$RUN_STDOUT" "WARN  ghost: orphan service without a pair file (run 'rclonex service disable ghost')"
+    assert_contains "$RUN_STDOUT" "FAIL  moved: service runs /old/place/rclonex, which is missing"
+    assert_contains "$RUN_STDOUT" "WARN  rclonex-mine.service is not managed by rclonex"
+    assert_not_contains "$RUN_STDOUT" "not on the systemd user manager's PATH"
+    assert_eq "$before" "$(find "$HOME" | sort)" "check changed files"
+}
+
+test_linger_off_is_warn_with_enabled_units_and_info_otherwise() {
+    __healthy
+    mock_reply loginctl 0 $'no\n'
+
+    rclonex_run check --offline
+    assert_contains "$RUN_STDOUT" "INFO  linger is off"
+    # shellcheck disable=SC2016 # the literal $USER hint is expected
+    assert_contains "$RUN_STDOUT" 'loginctl enable-linger "$USER"'
+
+    __unit docs "$RCLONEX_REPO_DIR/rclonex"
+    mock_reply systemctl.is-enabled 0 $'enabled\n'
+    rclonex_run check --offline
+    assert_contains "$RUN_STDOUT" "WARN  linger is off"
+    assert_not_contains "$(mock_calls loginctl)" "enable-linger"
+}
+
+test_manager_environment_warnings_need_a_unit() {
+    __healthy
+    export RCLONE_CONFIG="$SANDBOX/rclone.conf"
+    mock_reply systemctl.show-environment 0 $'PATH=/usr/bin\n'
+
+    rclonex_run check --offline
+    assert_not_contains "$RUN_STDOUT" "PATH"
+    assert_not_contains "$RUN_STDOUT" "RCLONE_CONFIG"
+
+    __unit docs "$RCLONEX_REPO_DIR/rclonex"
+    rclonex_run check --offline
+    assert_contains "$RUN_STDOUT" "WARN  rclone ($SANDBOX/bin) is not on the systemd user manager's PATH"
+    assert_contains "$RUN_STDOUT" "WARN  RCLONE_CONFIG differs for the systemd user manager; services use the default rclone config"
+}
+
+test_unreachable_manager_skips_state_checks() {
+    __healthy
+    __unit docs "$RCLONEX_REPO_DIR/rclonex"
+    mock_reply systemctl.show-environment 1
+
+    rclonex_run check --offline
+
+    assert_contains "$RUN_STDOUT" "WARN  systemd user manager unreachable; service state checks skipped"
+    assert_contains "$RUN_STDOUT" "OK    docs: service"$'\n'
+    assert_contains "$RUN_STDOUT" "SKIP  linger (user manager unreachable)"
+}
+
 main() {
     harness_main
 }

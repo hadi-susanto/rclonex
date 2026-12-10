@@ -155,6 +155,34 @@ test_unknown_pair_is_usage_error() {
     assert_contains "$RUN_STDERR" "Unknown pair: nope"
 }
 
+test_adding_sync_mode_with_a_unit_is_refused() {
+    __put_pair
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.service"
+    __make_editor $'REMOTE=od:\nLOCAL=/data/docs\nSYNC_MODE=push\n'
+
+    __edit $'n\n'
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "Run 'rclonex service disable docs' before adding SYNC_MODE"
+    assert_contains "$RUN_STDOUT" "Changes discarded"
+    assert_eq "$__valid" "$(cat "$(__pair_file)")"$'\n'
+}
+
+test_saved_change_with_active_service_warns_to_restart() {
+    __put_pair
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.service"
+    mock_reply systemctl.is-active 0 $'active\n'
+    __make_editor $'REMOTE=od:\nLOCAL=/data/docs\nMOUNT_CACHE_MODE=full\n'
+
+    __edit ""
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "run 'rclonex service restart docs' to apply"
+    assert_contains "$(cat "$(__pair_file)")" "MOUNT_CACHE_MODE=full"
+}
+
 main() {
     harness_main
 }

@@ -306,15 +306,15 @@ __check_pair() {
     fi
 }
 
-# Checks one rclonex-*.service file. Sets the ENABLED flag in state_name
+# Checks one rclonex-*.service file. Sets the ENABLED flag in seen_name
 # when the unit is enabled.
-# shellcheck disable=SC2034,SC2178 # unit_state_ref writes to the caller's array
+# shellcheck disable=SC2034,SC2178 # unit_seen_ref writes to the caller's array
 __check_unit() {
     local counts_name="$1"
-    local state_name="$2"
+    local seen_name="$2"
     local file="$3"
     local manager="$4"
-    local -n unit_state_ref="$state_name"
+    local -n unit_seen_ref="$seen_name"
     local -A state=()
     local pair
     local exec_path=""
@@ -333,7 +333,7 @@ __check_unit() {
         detail=" (${state[ENABLED]}, ${state[ACTIVE]})"
 
         if [[ "${state[ENABLED]}" == "enabled" ]]; then
-            unit_state_ref[ENABLED]=1
+            unit_seen_ref[ENABLED]=1
         fi
     fi
 
@@ -377,7 +377,7 @@ __check_services() {
     local counts_name="$1"
     local pair="$2"
     local -a files=()
-    local -A state=([ENABLED]=0)
+    local -A seen=([ENABLED]=0)
     local manager=0
     local file
     local linger_level="INFO"
@@ -402,7 +402,7 @@ __check_services() {
     fi
 
     for file in "${files[@]}"; do
-        __check_unit "$counts_name" state "$file" "$manager"
+        __check_unit "$counts_name" seen "$file" "$manager"
     done
 
     if (( ! manager )); then
@@ -414,7 +414,7 @@ __check_services() {
     if linger_enabled; then
         __report "$counts_name" OK "linger enabled (services start at boot)"
     else
-        if (( state[ENABLED] )); then
+        if (( seen[ENABLED] )); then
             linger_level="WARN"
         fi
 
