@@ -83,8 +83,8 @@ that introduces them. Confirmed ones are marked.
 | D25 | **Confirmed.** `install.sh` makes `--bin-dir`/`--dir` (and their environment variables) absolute with `readlink -m` and uses only the resolved path. | 05 |
 | D26 | **Confirmed.** `install.sh` is a bootstrap: `curl -fsSL .../install.sh \| bash` clones the repo into `./rclonex` under the current directory (`--dir`/`RCLONEX_DIR` to change it), like the `bootstrap.sh` of mint-provisioner and system-toolkit. The README states the location clearly, since services run from the clone. | 05 |
 | D27 | **Confirmed.** Options are flags that also work through the pipe (`bash -s -- --force`). `--dir`, `--branch`, and `--bin-dir` fall back to `RCLONEX_DIR`, `RCLONEX_BRANCH`, and `RCLONEX_BIN_DIR`; `--force` and `--uninstall` are flags only. | 05 |
-| D28 | **Confirmed.** A fresh clone uses SSH when `ssh -T git@github.com` reports successful authentication, otherwise HTTPS. | 05 |
+| D28 | **Confirmed.** A fresh clone uses SSH when `ssh -T git@github.com` reports successful authentication, otherwise HTTPS. The probe never accepts a new host key (`StrictHostKeyChecking=yes`), so an unknown github.com key means HTTPS. | 05 |
 | D29 | **Confirmed.** No `sudo` and no package installs: a missing `git` is an error with a printed hint; missing rclone or fusermount only warn. | 05 |
-| D30 | **Confirmed.** An existing rclonex clone at `--dir` is updated with `git pull --ff-only` (`--branch` is ignored with a warning); any other existing path is refused. | 05 |
+| D30 | **Confirmed.** An existing rclonex clone at `--dir`, owned by the current user, is updated with `git pull --ff-only` (`--branch` is ignored with a warning); any other existing path is refused. | 05 |
 | D31 | **Confirmed.** Run as a file next to an `rclonex` entrypoint (`./install.sh` in a clone), it uses that clone and never clones or pulls. | 05 |
 | D32 | **Confirmed.** `--uninstall` removes the link when it points into the local clone or any rclonex clone, so it needs no `--dir`. It never deletes the clone or the config; it prints how. | 05 |

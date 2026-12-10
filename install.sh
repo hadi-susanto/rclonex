@@ -227,26 +227,29 @@ __unit_dir() {
     printf '%s\n' "${RCLONEX_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"
 }
 
-# Succeeds when dir is a git clone whose origin is the rclonex repository.
+# Succeeds when dir is a git clone owned by the current user whose origin is
+# the rclonex repository.
 __is_rclonex_clone() {
     local dir="$1"
     local url
 
-    [[ -e "$dir/.git" ]] || return 1
+    [[ -e "$dir/.git" && -O "$dir" && -O "$dir/.git" ]] || return 1
     command -v git > /dev/null 2>&1 || return 1
     url="$(git -C "$dir" config --get remote.origin.url </dev/null 2>/dev/null)" || return 1
     [[ "$url" == *"$__REPO_SLUG" || "$url" == *"$__REPO_SLUG.git" ]]
 }
 
 # Prints the SSH URL when GitHub accepts the user's key, else HTTPS (D28).
-# stdin is /dev/null: when piped, the script itself is on stdin.
+# Host keys are never accepted on the fly: with BatchMode, ssh fails unless
+# github.com is already in known_hosts, and HTTPS is used then. stdin is
+# /dev/null: when piped, the script itself is on stdin.
 __clone_url() {
     local output=""
 
     if command -v ssh > /dev/null 2>&1; then
         # GitHub closes the session after authenticating, so ssh exits 1.
         output="$(ssh -T -o BatchMode=yes -o ConnectTimeout=10 \
-            -o StrictHostKeyChecking=accept-new git@github.com </dev/null 2>&1)" || true
+            -o StrictHostKeyChecking=yes git@github.com </dev/null 2>&1)" || true
     fi
 
     if [[ "$output" == *"successfully authenticated"* ]]; then

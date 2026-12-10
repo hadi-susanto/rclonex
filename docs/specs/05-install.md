@@ -76,17 +76,21 @@ are chosen; only the resolved paths are used and printed (D25).
   `--dir`.
   1. `git` must be on `PATH`, else error with a hint (`sudo apt install git`),
      printed and never run (D29).
-  2. `repo` is an rclonex clone (it has `.git` and its
-     `remote.origin.url` contains `hadi-susanto/rclonex`): `git pull --ff-only`.
+  2. `repo` is an rclonex clone (it has `.git`, both are owned by the
+     current user, and its `remote.origin.url` ends with
+     `hadi-susanto/rclonex[.git]`): `git pull --ff-only`.
      `--branch` is ignored with a warning (D30).
   3. `repo` exists but is not an rclonex clone: error, touch nothing (D30).
   4. `repo` does not exist: choose the URL (D28) and
      `git clone [--branch B] -- <url> <repo>`.
 
 The URL (D28): when `ssh` exists and
-`ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new git@github.com`
+`ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes git@github.com`
 prints `successfully authenticated`, use `git@github.com:hadi-susanto/rclonex.git`,
-otherwise `https://github.com/hadi-susanto/rclonex.git`.
+otherwise `https://github.com/hadi-susanto/rclonex.git`. Unlike the other
+bootstraps it never uses `accept-new`: a github.com host key that is not
+already in `known_hosts` means HTTPS, so a first-contact MITM cannot serve the
+clone.
 
 ### Install
 
