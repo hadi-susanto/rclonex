@@ -17,7 +17,7 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh` and its backends, no `exit`, results through namerefs |
 | `tests/AGENTS.md` | Test suite: runner, sandbox, mocks, asserts, one file per area, Ctrl+C handling |
 | `README.md` | User docs: install, quick start, config format, commands |
-| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D25) |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D32) |
 
 Status: new project. This file is the design spec until the code exists. Once a
 part is implemented the source is authoritative: update this file and
@@ -38,7 +38,7 @@ The general rules are in `AGENTS.md`. Specific to this project:
 
 ```
 rclonex                  # entrypoint: resolve root, export, exec cmd/main.sh
-install.sh               # standalone installer (symlink into ~/.local/bin)
+install.sh               # bootstrap: clone from GitHub, link into ~/.local/bin
 README.md                # user docs: install, quick start, config, commands
 cmd/main.sh              # __parse_args + explicit case dispatch
 cmd/help.sh
@@ -187,22 +187,30 @@ SYNC_MODE="bisync"
 
 ## install.sh
 
-Run it from a clone: `./install.sh [--bin-dir DIR] [--force] [--uninstall]`.
+A bootstrap, run without a clone:
+`curl -fsSL https://raw.githubusercontent.com/hadi-susanto/rclonex/main/install.sh | bash`
+(flags through `bash -s -- ...`), or `./install.sh` inside a clone.
+Options: `[--dir DIR] [--branch B] [--bin-dir DIR] [--force] [--uninstall]`.
 
-- It refuses to run as root.
-- It refuses Bash older than 4.4. Its guards and `main` run only when it is
-  executed, so tests can source it (D20).
-- It symlinks `<repo>/rclonex` to `${RCLONEX_BIN_DIR:-$HOME/.local/bin}/rclonex`.
-  `--bin-dir` is made absolute first (D25).
+- It refuses to run as root and refuses Bash older than 4.4. Its guards and
+  `main` run when it is executed or piped, not when sourced, so tests can
+  source it (D20).
+- It never uses `sudo` and never installs packages (D29).
+- Run next to an `rclonex` entrypoint, it uses that clone (D31). Otherwise it
+  clones into `${RCLONEX_DIR:-$PWD/rclonex}` (D26), over SSH when GitHub
+  accepts the user's key, else HTTPS (D28), or fast-forwards an existing
+  rclonex clone there and refuses any other path (D30).
+- It symlinks `<clone>/rclonex` to `${RCLONEX_BIN_DIR:-$HOME/.local/bin}/rclonex`.
+  `--dir` and `--bin-dir` are made absolute first (D25).
   An existing file or link is replaced only with `--force`, or when the link
-  already points to this repo.
+  already points to this clone.
 - It creates the config dir and an empty `pairs.d/` if missing, and never
   touches existing config.
 - It warns, without failing, when the bin dir is not on `PATH` or when
-  `rclone` or `fusermount3`/`fusermount` is missing. It never installs rclone.
-- `--uninstall` removes the link only if it points to this repo. It never
-  deletes config or units, but prints how to remove them (`service disable`,
-  then the config dir).
+  `rclone` or `fusermount3`/`fusermount` is missing.
+- `--uninstall` removes the link only if it points into an rclonex clone
+  (D32). It never deletes the clone, config, or units, but prints how to
+  remove them (`service disable`, then the clone and the config dir).
 - It is standalone: it carries its own small log helpers and does not source
   `lib/`.
 
