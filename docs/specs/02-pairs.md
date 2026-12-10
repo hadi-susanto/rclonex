@@ -1,7 +1,7 @@
 # 02 — `feature/pairs`
 
 Adds the pair file format and its parser, the prompt library with the basic
-backend, and the `list`, `add` and `edit` commands. `remove` moves to step 4
+backend, and the `list`, `add` and `edit` commands. `remove` moves to step 4b
 (decision D4), because it has to check mount and unit state.
 
 ## Files

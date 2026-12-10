@@ -2,8 +2,8 @@
 
 This directory contains the reusable Bash libraries that rclonex command
 scripts source: `color.sh`, `log.sh`, `prompt.sh` (with its private backends
-`__prompt-basic.sh` and `__prompt-whiptail.sh`), `rclone.sh`, `pairs.sh`, and
-`systemd.sh`.
+`__prompt-basic.sh` and `__prompt-whiptail.sh`), `rclone.sh`, `pairs.sh`,
+`systemd.sh`, and `fuse.sh`.
 
 The root `AGENTS.md` rules apply here too. This file adds the rules specific to
 libraries.
@@ -117,13 +117,13 @@ source "$RCLONEX_LIB/log.sh"
 Dependency order is fixed. A library may only source libraries to its left:
 
 ```text
-color.sh  →  log.sh  →  prompt.sh | rclone.sh | pairs.sh | systemd.sh
+color.sh  →  log.sh  →  prompt.sh | rclone.sh | pairs.sh | systemd.sh | fuse.sh
 ```
 
 - `color.sh` has no dependencies.
 - `log.sh` depends only on `color.sh`.
-- `prompt.sh`, `rclone.sh`, `pairs.sh`, and `systemd.sh` may use `log.sh` and
-  `color.sh`, but not each other. If one needs another's result, the command
+- `prompt.sh`, `rclone.sh`, `pairs.sh`, `systemd.sh`, and `fuse.sh` may use
+  `log.sh` and `color.sh`, but not each other. If one needs another's result, the command
   passes it in as a parameter.
 - Only command scripts source `prompt.sh`. No other library may source it.
 
@@ -141,6 +141,7 @@ Each library has one responsibility:
 | `prompt.sh` + backends | Choosing a backend and `ask_text`, `ask_confirm`, `ask_choice` | Deciding when to ask, validating answers, any rclone/pair/systemd logic |
 | `rclone.sh` | Finding rclone and its version, remote existence (`listremotes`), reachability checks, building rclone argument arrays | Pair file parsing, systemd |
 | `pairs.sh` | Config paths, pair ID rules, discovering `pairs.d`, parsing and validating pair files and `rclonex.conf`, merging defaults, writing new pair files | rclone calls, systemd |
+| `fuse.sh` | Finding `fusermount3`/`fusermount`, mount-point state (`mountpoint`), unmounting | rclone calls, pair parsing, systemd |
 | `systemd.sh` | Unit paths and names, unit file writing and escaping, the ownership marker, enable/disable/state queries, daemon-reload, linger state | Pair parsing, rclone calls |
 
 When a library starts serving unrelated purposes, split it, and update this

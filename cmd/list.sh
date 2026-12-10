@@ -7,6 +7,8 @@ source "$RCLONEX_LIB/log.sh"
 source "$RCLONEX_LIB/color.sh"
 # shellcheck source=lib/pairs.sh
 source "$RCLONEX_LIB/pairs.sh"
+# shellcheck source=lib/fuse.sh
+source "$RCLONEX_LIB/fuse.sh"
 
 # shellcheck disable=SC2034 # namerefs write to the caller's arrays
 __parse_args() {
@@ -132,6 +134,7 @@ main() {
     local -a pairs=()
     local -a rows=()
     local pair
+    local mounted
 
     __parse_args options args "$@" || return $?
 
@@ -149,7 +152,7 @@ main() {
         return 0
     fi
 
-    rows=($'PAIR\tREMOTE\tLOCAL\tSYNC')
+    rows=($'PAIR\tREMOTE\tLOCAL\tSYNC\tMOUNTED')
 
     for pair in "${pairs[@]}"; do
         local -A config=()
@@ -159,12 +162,18 @@ main() {
             continue
         fi
 
+        mounted="no"
+
+        if fuse_is_mounted "${config[LOCAL]}"; then
+            mounted="yes"
+        fi
+
         if (( options[PORCELAIN] )); then
-            printf '%s\t%s\t%s\t%s\n' "$pair" "${config[REMOTE]}" "${config[LOCAL]}" "${config[SYNC_MODE]}"
+            printf '%s\t%s\t%s\t%s\t%s\n' "$pair" "${config[REMOTE]}" "${config[LOCAL]}" "${config[SYNC_MODE]}" "$mounted"
             continue
         fi
 
-        rows+=("$pair"$'\t'"${config[REMOTE]}"$'\t'"$(__display_path "${config[LOCAL]}")"$'\t'"${config[SYNC_MODE]:--}")
+        rows+=("$pair"$'\t'"${config[REMOTE]}"$'\t'"$(__display_path "${config[LOCAL]}")"$'\t'"${config[SYNC_MODE]:--}"$'\t'"$mounted")
     done
 
     if (( ! options[PORCELAIN] && ${#rows[@]} > 1 )); then

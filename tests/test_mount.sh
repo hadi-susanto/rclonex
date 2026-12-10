@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=tests/lib/harness.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
+
+# __pair <id> [extra lines]: a mount pair on od:<id> with LOCAL $SANDBOX/<id>.
+__pair() {
+    mkdir -p "$RCLONEX_CONFIG_DIR/pairs.d"
+    printf 'REMOTE=od:%s\nLOCAL=%s\n%s' "$1" "$SANDBOX/$1" "${2:-}" > "$RCLONEX_CONFIG_DIR/pairs.d/$1.conf"
+    mock_reply rclone.listremotes 0 $'od:\n'
+}
+
+__mount_args() {
+    printf 'mount od:%s %s --vfs-cache-mode %s --cache-dir %s --vfs-cache-max-size %s --vfs-cache-max-age %s' \
+        "$1" "$SANDBOX/$1" "${2:-writes}" "${3:-$HOME/.cache/rclone}" "${4:-1G}" "${5:-720h}"
+}
+
+test_background_mount_uses_daemon_and_creates_local() {
+    __pair photos
+    mock_then rclone.mount mountpoint 0
+
+    rclonex_run mount photos
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "created LOCAL $SANDBOX/photos"
+    assert_contains "$RUN_STDERR" "[ OK ] [photos] mounted od:photos at $SANDBOX/photos"
+    assert_eq "rclone listremotes
+rclone $(__mount_args photos) --daemon" "$(mock_calls rclone)"
+    [[ -d "$SANDBOX/photos" ]]
+}
+
+test_global_defaults_apply_and_pair_values_win() {
+    __pair photos $'MOUNT_CACHE_MODE=full\n'
+    mkdir -p "$RCLONEX_CONFIG_DIR"
+    printf 'MOUNT_CACHE_MODE=minimal\nMOUNT_CACHE_MAX_SIZE=5G\nMOUNT_CACHE_DIR=~/cache\n' > "$RCLONEX_CONFIG_DIR/rclonex.conf"
+    mock_then rclone.mount mountpoint 0
+
+    rclonex_run mount photos
+
+    assert_status 0
+    assert_contains "$(mock_calls rclone)" "rclone $(__mount_args photos full "$HOME/cache" 5G) --daemon"
+}
+
+test_filter_from_is_passed() {
+    __pair photos $'FILTER_FROM=/data/my filters.txt\n'
+    mock_then rclone.mount mountpoint 0
+
+    rclonex_run mount photos
+
+    assert_status 0
+    assert_contains "$(mock_calls rclone)" "--filter-from /data/my\\ filters.txt --daemon"
+}
+
+test_foreground_execs_rclone_keeping_the_pid() {
+    __pair photos
+
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    run_cmd bash -c 'echo $$ > "$SANDBOX/started"; exec "$1" mount photos --foreground' _ "$RCLONEX_REPO_DIR/rclonex"
+
+    assert_status 0
+    assert_eq "$(cat "$SANDBOX/started")" "$(cat "$MOCK_STATE/rclone.pid")" "mount --foreground did not exec rclone"
+    assert_contains "$(mock_calls rclone)" "rclone $(__mount_args photos)"
+    assert_not_contains "$(mock_calls rclone)" "--daemon"
+}
+
+test_sync_pair_is_refused() {
+    __pair docs $'SYNC_MODE=bisync\n'
+
+    rclonex_run mount docs
+
+    assert_status 2
+    assert_contains "$RUN_STDERR" "[docs] is a sync pair (SYNC_MODE=bisync)"
+    assert_no_mock_calls rclone
+}
+
+test_already_mounted_is_refused() {
+    __pair photos
+    mock_reply mountpoint 0
+
+    rclonex_run mount photos
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "is already a mount point"
+    assert_not_contains "$(mock_calls rclone)" "rclone mount"
+}
+
+test_non_empty_local_is_refused() {
+    __pair photos
+    mkdir -p "$SANDBOX/photos"
+    touch "$SANDBOX/photos/.hidden"
+
+    rclonex_run mount photos
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "is not empty"
+    assert_not_contains "$(mock_calls rclone)" "rclone mount"
+}
+
+test_local_that_is_a_file_is_refused() {
+    __pair photos
+    touch "$SANDBOX/photos"
+
+    rclonex_run mount photos
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "is not a directory"
+}
+
+test_missing_remote_is_refused() {
+    __pair photos
+    mock_reply rclone.listremotes 0 $'other:\n'
+
+    rclonex_run mount photos
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "remote 'od' not found"
+    assert_no_file "$SANDBOX/photos"
+}
+
+test_missing_fusermount_or_rclone_is_refused() {
+    __pair photos
+    mock_missing fusermount3 fusermount
+
+    rclonex_run mount photos
+    assert_status 1
+    assert_contains "$RUN_STDERR" "Neither fusermount3 nor fusermount"
+
+    mock_missing rclone
+    rclonex_run mount photos
+    assert_status 1
+    assert_contains "$RUN_STDERR" "rclone not found"
+}
+
+test_daemon_returning_without_a_mount_fails() {
+    __pair photos
+
+    rclonex_run mount photos
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "rclone returned but $SANDBOX/photos is not mounted"
+}
+
+test_failing_rclone_fails() {
+    __pair photos
+    mock_reply rclone.mount 1 "" "mount failed"
+
+    rclonex_run mount photos
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[photos] rclone mount failed"
+}
+
+test_usage_errors() {
+    rclonex_run mount
+    assert_status 2
+
+    rclonex_run mount nope
+    assert_status 2
+    assert_contains "$RUN_STDERR" "Unknown pair: nope"
+
+    rclonex_run mount a b
+    assert_status 2
+
+    rclonex_run mount --bogus
+    assert_status 2
+}
+
+test_help_forms() {
+    rclonex_run mount --help
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "Usage: rclonex mount <pair> [--foreground]"
+}
+
+main() {
+    harness_main
+}
+
+main "$@"

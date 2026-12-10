@@ -46,14 +46,13 @@ test_each_mode_runs_the_right_command() {
     rclonex_run sync up down both -y
 
     assert_status 0
-    assert_mock_log \
-        "rclone listremotes" \
-        "rclone lsf $__lsf_args od:" \
-        "rclone sync $SANDBOX/up od:up" \
-        "rclone lsf $__lsf_args od:" \
-        "rclone sync od:down $SANDBOX/down" \
-        "rclone lsf $__lsf_args od:" \
-        "rclone bisync $SANDBOX/both od:both"
+    assert_eq "rclone listremotes
+rclone lsf $__lsf_args od:
+rclone sync $SANDBOX/up od:up
+rclone lsf $__lsf_args od:
+rclone sync od:down $SANDBOX/down
+rclone lsf $__lsf_args od:
+rclone bisync $SANDBOX/both od:both" "$(mock_calls rclone)"
     assert_contains "$RUN_STDERR" "[ OK ] [up] push done"
 }
 
@@ -188,6 +187,18 @@ test_failed_bisync_hints_at_resync_without_adding_it() {
     assert_contains "$RUN_STDERR" "needs --resync"
     assert_eq 1 "$(mock_calls rclone | grep -c bisync)" "bisync was retried"
     assert_not_contains "$(mock_calls rclone)" "--resync"
+}
+
+test_mounted_local_fails_that_pair_and_never_syncs() {
+    __pair docs push
+    __remotes
+    mock_reply mountpoint 0
+
+    rclonex_run sync docs -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[docs] LOCAL $SANDBOX/docs is a mount point"
+    assert_not_contains "$(mock_calls rclone)" "rclone sync"
 }
 
 test_filter_path_with_spaces_is_one_argument() {

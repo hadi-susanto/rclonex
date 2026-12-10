@@ -17,7 +17,7 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh` and its backends, no `exit`, results through namerefs |
 | `tests/AGENTS.md` | Test suite: runner, sandbox, mocks, asserts, one file per area, Ctrl+C handling |
 | `README.md` | User docs: install, quick start, config format, commands |
-| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D12) |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D13) |
 
 Status: new project. This file is the design spec until the code exists. Once a
 part is implemented the source is authoritative: update this file and
@@ -55,6 +55,7 @@ lib/__prompt-whiptail.sh # whiptail dialogs
 lib/rclone.sh            # detection, version, remote existence/reachability
 lib/pairs.sh             # discover/parse/validate pairs.d and rclonex.conf
 lib/systemd.sh           # unit write/remove/state, daemon-reload
+lib/fuse.sh              # fusermount3/fusermount, mount-point state, unmount
 tests/run.sh             # test runner: tests/run.sh [file...]
 tests/lib/harness.sh     # sandbox, asserts, mock helpers (sourced by tests)
 tests/mocks/mock         # generic mock linked as rclone, systemctl, ...
@@ -88,7 +89,7 @@ tests/fixtures/          # fixture test files for the runner's own tests
 | `remove <pair>` | Deletes the pair file. Refuses while the pair is mounted or has a unit (tell the user to run `service disable` first). Asks for confirmation unless `-y`. |
 | `edit <pair>` | Opens `$VISUAL`, then `$EDITOR`, then `nano`, then `vi` on a temporary copy, and replaces the pair file only when the copy validates (otherwise offers to edit again or discards the change). Warns that an active service needs `service restart`. |
 | `sync <pair>... [--dry-run] [--resync] [-y]` | Checks that each remote exists and is reachable first (a failure fails only that pair). `--resync` on a pair that is not `bisync` exits 2. After a failed `bisync` without `--resync` it prints a hint, never adds the flag. `push` = `rclone sync LOCAL REMOTE`, `pull` = `rclone sync REMOTE LOCAL`, `bisync` = `rclone bisync LOCAL REMOTE`. `push`/`pull` delete files on the destination, so they show the direction and ask for confirmation unless `-y` or `--dry-run`. `--resync` is passed only when the user gives it, never added automatically. |
-| `mount <pair> [--foreground]` | Without `--foreground`, uses rclone `--daemon`. Refuses while the pair's service is active or LOCAL is already a mount point. With `--foreground`, finishes with `exec rclone mount ...` so the process keeps its PID (required for `Type=notify`). |
+| `mount <pair> [--foreground]` | Mount pairs only. Creates a missing LOCAL and refuses a non-empty one. Without `--foreground`, uses rclone `--daemon`. Refuses while the pair's service is active or LOCAL is already a mount point. With `--foreground`, finishes with `exec rclone mount ...` so the process keeps its PID (required for `Type=notify`). |
 | `unmount <pair>` | `fusermount3 -u` (falls back to `fusermount -u`) on LOCAL. Refuses if the pair's service owns the mount (points to `service disable`/`restart`). |
 | `service enable\|disable\|status\|restart [<pair>]` | Manages `rclonex-<pair>.service` (see below). `status` without a pair lists all rclonex units. |
 | `check [<pair>] [--offline]` | One `OK`/`WARN`/`FAIL`/`SKIP`/`INFO` line per check on stdout, summary on stderr: rclone present and version, fusermount, pair files parse, remotes exist (`rclone listremotes`), remotes reachable (skipped with `--offline`), LOCAL usable, unit `ExecStart` path exists, orphan units without a pair, linger state (`loginctl show-user`). Exit 1 on any FAIL. Read-only. |
@@ -122,13 +123,18 @@ ${XDG_CONFIG_HOME:-$HOME/.config}/rclonex/
   |---|---|---|
   | `REMOTE` | yes | `remote:path`; the remote must exist in `rclone listremotes` |
   | `LOCAL` | yes | Absolute local directory (sync side or mount point). Not `/` and not `$HOME` itself, because a `pull` there would delete user data. |
-  | `SYNC_MODE` | for `sync` | `push`, `pull`, or `bisync`; no default |
+  | `SYNC_MODE` | for `sync` | `push`, `pull`, or `bisync`; no default. Also decides the pair kind (below). |
   | `FILTER_FROM` | no | Path passed as `--filter-from` to sync and mount |
   | `MOUNT_CACHE_MODE` | no | `off`, `minimal`, `writes`, or `full` (default `writes`) |
   | `MOUNT_CACHE_DIR` | no | Default `$HOME/.cache/rclone` |
   | `MOUNT_CACHE_MAX_SIZE` | no | Default `1G` (rclone size syntax) |
   | `MOUNT_CACHE_MAX_AGE` | no | Default `720h` (rclone duration syntax) |
 
+- **Pair kinds:** a pair with `SYNC_MODE` is a sync pair, one without it is a
+  mount pair. `sync` refuses mount pairs and any `LOCAL` that is currently a
+  mount point; `mount` and `service enable` refuse sync pairs. To keep an
+  offline copy and a mount of the same remote, use two pairs with different
+  `LOCAL` directories. `MOUNT_*` keys only apply to mount pairs.
 - `rclonex.conf` accepts only the `MOUNT_*` keys and `FILTER_FROM` as
   defaults. A pair's own value always wins.
 - There is no free-form extra-flags key in v1, because splitting a flag string
@@ -158,8 +164,10 @@ SYNC_MODE="bisync"
   `WantedBy=default.target`. There is no `After=`/`Wants=network-online.target`,
   because that target belongs to the system manager and a user unit can't order
   against it; `Restart=on-failure` covers login before the network is ready.
-  There is no `ExecStop`, because rclone unmounts on SIGTERM.
-- Write to a temp file in the unit directory, then `mv -n`. Run
+  There is no `ExecStop`, because rclone unmounts on SIGTERM. `RestartSec=10s`
+  keeps restarts within systemd's start limit while the network comes up.
+- Write to a temp file in the unit directory, then `ln` it into place for a
+  new unit (atomic, never overwrites) or `mv -f` over a managed one. Run
   `systemctl --user daemon-reload` after every write or removal. `enable`
   creates LOCAL if it is missing and refuses a LOCAL that is not empty.
 - Without linger, user services start only at login. `check` and

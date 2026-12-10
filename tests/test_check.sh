@@ -25,11 +25,13 @@ test_all_ok_exits_zero() {
 
     assert_status 0
     assert_eq "OK    rclone 1.68.2
+OK    fusermount3
+OK    mountpoint
 OK    docs: pair file
 OK    docs: remote 'od' configured
 OK    docs: remote 'od' reachable
 OK    docs: LOCAL $SANDBOX/docs" "$RUN_STDOUT"
-    assert_contains "$RUN_STDERR" "5 OK, 0 WARN, 0 FAIL"
+    assert_contains "$RUN_STDERR" "7 OK, 0 WARN, 0 FAIL"
 }
 
 test_missing_rclone_fails_and_skips_remote_checks() {
@@ -230,6 +232,59 @@ test_colors_follow_stdout() {
     rclonex_run check --offline
 
     assert_contains "$RUN_STDOUT" $'\e[32mOK\e[0m    rclone'
+}
+
+test_missing_fuse_tools_fail() {
+    __healthy
+    mock_missing fusermount3 fusermount mountpoint
+
+    rclonex_run check --offline
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "FAIL  neither fusermount3 nor fusermount found"
+    assert_contains "$RUN_STDOUT" "FAIL  mountpoint not found"
+}
+
+test_fusermount_fallback_is_ok() {
+    __healthy
+    mock_missing fusermount3
+
+    rclonex_run check --offline
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "OK    fusermount"$'\n'
+}
+
+test_mount_keys_on_a_sync_pair_warn() {
+    __healthy
+    printf 'MOUNT_CACHE_MODE=full\nMOUNT_CACHE_MAX_AGE=1h\n' >> "$RCLONEX_CONFIG_DIR/pairs.d/docs.conf"
+    printf 'MOUNT_CACHE_MODE=minimal\n' > "$RCLONEX_CONFIG_DIR/rclonex.conf"
+
+    rclonex_run check --offline
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "WARN  docs: MOUNT_CACHE_MODE MOUNT_CACHE_MAX_AGE have no effect on a sync pair"
+}
+
+test_global_mount_defaults_do_not_warn() {
+    __healthy
+    printf 'MOUNT_CACHE_MODE=minimal\n' > "$RCLONEX_CONFIG_DIR/rclonex.conf"
+
+    rclonex_run check --offline
+
+    assert_not_contains "$RUN_STDOUT" "have no effect"
+}
+
+test_mounted_pair_is_reported() {
+    mkdir -p "$SANDBOX/photos"
+    __put photos.conf "REMOTE=od:P"$'\n'"LOCAL=$SANDBOX/photos"$'\n'
+    mock_reply rclone.listremotes 0 $'od:\n'
+    mock_reply mountpoint 0
+
+    rclonex_run check --offline
+
+    assert_contains "$RUN_STDOUT" "INFO  photos: sync mode: none (mount pair)"
+    assert_contains "$RUN_STDOUT" "INFO  photos: mounted at $SANDBOX/photos"
 }
 
 test_help_forms() {

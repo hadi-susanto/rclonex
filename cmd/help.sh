@@ -69,6 +69,8 @@ Commands:
   add <pair>          Create a pair
   edit <pair>         Edit a pair file in your editor
   sync <pair>...      Sync pairs (push, pull, or bisync)
+  mount <pair>        Mount a mount pair (in the background by default)
+  unmount <pair>      Unmount a pair
   check [<pair>]      Check rclone, remotes, and pair files (read-only)
   help [<command>]    Show this overview or the help of one command
 
@@ -113,7 +115,8 @@ Pairs whose file is invalid are skipped with a warning.
 
 Options:
   --porcelain   Tab-separated rows without a header or colors, for scripts.
-                Columns: pair, remote, local, sync mode (empty when unset).
+                Columns: pair, remote, local, sync mode (empty when unset),
+                mounted (yes/no).
                 New columns are only ever appended.
 
 Examples:
@@ -151,12 +154,13 @@ __help_sync() {
     cat <<'EOF'
 Usage: rclonex sync <pair>... [--dry-run] [--resync] [-y]
 
-Syncs each pair in its SYNC_MODE:
+Syncs each sync pair in its SYNC_MODE:
   push     rclone sync LOCAL REMOTE    (deletes extra files on REMOTE)
   pull     rclone sync REMOTE LOCAL    (deletes extra files on LOCAL)
   bisync   rclone bisync LOCAL REMOTE
 
-Each remote is checked first (configured and reachable). A failing pair
+Each remote is checked first (configured and reachable), and a LOCAL that
+is a mount point is refused. A failing pair
 does not stop the others; the exit status is 1 when any pair failed.
 push and pull show the plan and ask for confirmation unless -y or
 --dry-run is given.
@@ -171,6 +175,40 @@ Examples:
   rclonex sync documents --dry-run
   rclonex sync documents photos -y
   rclonex sync notes --resync
+EOF
+}
+
+__help_mount() {
+    cat <<'EOF'
+Usage: rclonex mount <pair> [--foreground]
+
+Mounts the pair's REMOTE at LOCAL with rclone mount, using the pair's
+MOUNT_* settings (defaults from rclonex.conf). Only mount pairs, which have
+no SYNC_MODE, can be mounted; sync pairs and mount pairs never share LOCAL.
+
+LOCAL is created when missing and must be empty. A LOCAL that is already a
+mount point is refused.
+
+Options:
+  --foreground  Stay in the foreground (rclone replaces this process);
+                stop with Ctrl+C. Used by systemd services.
+
+Examples:
+  rclonex mount photos
+  rclonex mount photos --foreground
+EOF
+}
+
+__help_unmount() {
+    cat <<'EOF'
+Usage: rclonex unmount <pair>
+
+Unmounts the pair's LOCAL with fusermount3 -u (or fusermount -u). Does
+nothing when it is not mounted. Fails while files are still open in LOCAL;
+there is no lazy unmount.
+
+Examples:
+  rclonex unmount photos
 EOF
 }
 
@@ -246,6 +284,14 @@ main() {
 
         check)
             __help_check
+            ;;
+
+        mount)
+            __help_mount
+            ;;
+
+        unmount)
+            __help_unmount
             ;;
 
         *)

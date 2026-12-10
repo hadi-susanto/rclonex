@@ -9,6 +9,8 @@ source "$RCLONEX_LIB/color.sh"
 source "$RCLONEX_LIB/pairs.sh"
 # shellcheck source=lib/rclone.sh
 source "$RCLONEX_LIB/rclone.sh"
+# shellcheck source=lib/fuse.sh
+source "$RCLONEX_LIB/fuse.sh"
 
 # shellcheck disable=SC2034,SC2153 # namerefs write to the caller's arrays
 __parse_args() {
@@ -129,6 +131,44 @@ __check_rclone() {
         __report "$counts_name" OK "rclone $version"
     else
         __report "$counts_name" WARN "rclone (unknown version)"
+    fi
+}
+
+__check_fuse() {
+    local counts_name="$1"
+    local bin=""
+
+    if fuse_unmount_bin bin; then
+        __report "$counts_name" OK "$bin"
+    else
+        __report "$counts_name" FAIL "neither fusermount3 nor fusermount found (install the fuse3 package)"
+    fi
+
+    if command -v mountpoint > /dev/null 2>&1; then
+        __report "$counts_name" OK "mountpoint"
+    else
+        __report "$counts_name" FAIL "mountpoint not found (part of util-linux)"
+    fi
+}
+
+# Warns about MOUNT_* keys a sync pair sets in its own file (D13).
+__check_sync_pair_keys() {
+    local counts_name="$1"
+    local pair="$2"
+    local -a keys=()
+    local -a mount_keys=()
+    local key
+
+    pair_file_keys "$pair" keys || return 0
+
+    for key in "${keys[@]}"; do
+        if [[ "$key" == MOUNT_* ]]; then
+            mount_keys+=("$key")
+        fi
+    done
+
+    if (( ${#mount_keys[@]} > 0 )); then
+        __report "$counts_name" WARN "$pair: ${mount_keys[*]} have no effect on a sync pair"
     fi
 }
 
@@ -254,7 +294,13 @@ __check_pair() {
     fi
 
     if [[ -z "${config[SYNC_MODE]}" ]]; then
-        __report "$counts_name" INFO "$pair: sync mode: none"
+        __report "$counts_name" INFO "$pair: sync mode: none (mount pair)"
+    else
+        __check_sync_pair_keys "$counts_name" "$pair"
+    fi
+
+    if fuse_is_mounted "${config[LOCAL]}"; then
+        __report "$counts_name" INFO "$pair: mounted at ${config[LOCAL]}"
     fi
 }
 
@@ -277,6 +323,7 @@ main() {
     __validate_options options args || return $?
 
     __check_rclone counts || state[RCLONE]=0
+    __check_fuse counts
     __check_global counts
 
     if (( ${#args[@]} == 1 )); then

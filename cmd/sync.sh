@@ -7,6 +7,8 @@ source "$RCLONEX_LIB/log.sh"
 source "$RCLONEX_LIB/pairs.sh"
 # shellcheck source=lib/rclone.sh
 source "$RCLONEX_LIB/rclone.sh"
+# shellcheck source=lib/fuse.sh
+source "$RCLONEX_LIB/fuse.sh"
 # shellcheck source=lib/prompt.sh
 source "$RCLONEX_LIB/prompt.sh"
 
@@ -244,6 +246,13 @@ __sync_pair() {
     pair_load "$pair" config || return 1
     mode="${config[SYNC_MODE]}"
     name="$(rclone_remote_name "${config[REMOTE]}")"
+
+    # Syncing through a mount would sync the remote with itself (D13).
+    if fuse_is_mounted "${config[LOCAL]}"; then
+        log_error "[$pair] LOCAL ${config[LOCAL]} is a mount point; sync pairs and mount pairs must not share LOCAL"
+
+        return 1
+    fi
 
     rclone_remote_exists "${config[REMOTE]}" || status=$?
 

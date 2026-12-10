@@ -188,3 +188,35 @@ rclone_sync_args() {
         sync_args_ref+=(--resync)
     fi
 }
+
+##
+# rclone_mount_args <config_name> <args_name>
+#
+# Builds the rclone arguments that mount one loaded pair:
+#   mount REMOTE LOCAL --vfs-cache-mode M --cache-dir D
+#         --vfs-cache-max-size S --vfs-cache-max-age A [--filter-from F]
+# The caller adds --daemon for a background mount.
+#
+# Parameters:
+#   config_name    Name of the associative array filled by pair_load.
+#   args_name      Name of the indexed array that receives the arguments.
+#
+# shellcheck disable=SC2034 # mount_args_ref writes to the caller's array
+rclone_mount_args() {
+    local config_name="$1"
+    local args_name="$2"
+    local -n mount_config_ref="$config_name"
+    local -n mount_args_ref="$args_name"
+
+    mount_args_ref=(
+        mount "${mount_config_ref[REMOTE]}" "${mount_config_ref[LOCAL]}"
+        --vfs-cache-mode "${mount_config_ref[MOUNT_CACHE_MODE]}"
+        --cache-dir "${mount_config_ref[MOUNT_CACHE_DIR]}"
+        --vfs-cache-max-size "${mount_config_ref[MOUNT_CACHE_MAX_SIZE]}"
+        --vfs-cache-max-age "${mount_config_ref[MOUNT_CACHE_MAX_AGE]}"
+    )
+
+    if [[ -n "${mount_config_ref[FILTER_FROM]:-}" ]]; then
+        mount_args_ref+=(--filter-from "${mount_config_ref[FILTER_FROM]}")
+    fi
+}

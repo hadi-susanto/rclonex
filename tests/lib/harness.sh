@@ -371,9 +371,34 @@ mock_reply() {
 }
 
 ##
+# mock_then <key> <other_key> <status>
+#
+# Adds a follow-up to a reply: after the mock answers <key>, the reply of
+# <other_key> gets the given status. Example: mock_then rclone.mount
+# mountpoint 0 makes the directory look mounted after `rclone mount`.
+#
+# Parameters:
+#   key          Reply key whose call triggers the follow-up.
+#   other_key    Reply key whose status changes.
+#   status       New exit status for other_key.
+#
+mock_then() {
+    local key="$1"
+    local other_key="$2"
+    local status="$3"
+
+    if [[ ! -e "$MOCK_STATE/$key.status" ]]; then
+        printf '0\n' > "$MOCK_STATE/$key.status"
+    fi
+
+    printf '%s %s\n' "$other_key" "$status" >> "$MOCK_STATE/$key.then"
+}
+
+##
 # mock_missing <name>...
 #
-# Makes executables unreachable, even when a real one sits later on PATH:
+# Makes executables unreachable, even when a real one sits later on PATH.
+# Calling it again hides more names. The first call sets up the PATH:
 # PATH becomes the sandbox mocks (minus the given names) followed by one
 # directory of links to every other executable on the original PATH.
 #
@@ -394,8 +419,13 @@ mock_missing() {
     done
 
     for missing_name in "$@"; do
-        rm -f -- "$SANDBOX/bin/$missing_name"
+        rm -f -- "$SANDBOX/bin/$missing_name" "$missing_sys/$missing_name"
     done
+
+    # A later call only hides more names in the directory built by the first.
+    if [[ -d "$missing_sys" ]]; then
+        return 0
+    fi
 
     mkdir -p -- "$missing_sys"
     IFS=: read -ra missing_dirs <<< "$PATH"
@@ -495,6 +525,9 @@ __harness_enter_sandbox() {
     for mock_name in "${HARNESS_MOCKS[@]}"; do
         ln -s -- "$RCLONEX_TESTS_DIR/mocks/mock" "$SANDBOX/bin/$mock_name"
     done
+
+    # Nothing is mounted unless a test says so (the generic default is 0).
+    printf '1\n' > "$MOCK_STATE/mountpoint.status"
 
     export PATH="$SANDBOX/bin:$PATH"
     cd -- "$SANDBOX"
