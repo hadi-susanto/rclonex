@@ -8,6 +8,51 @@ __install() {
     run_cmd "$RCLONEX_REPO_DIR/install.sh" "$@"
 }
 
+# Sets up bootstrap mode: a copy of install.sh with no rclonex next to it,
+# and stub git and ssh first on PATH, so nothing reaches the network. The git
+# stub logs to $SANDBOX/git.log; "clone" copies the repo's entrypoint, cmd/,
+# and lib/, and records the URL as the origin. SSH_REPLY sets what ssh prints.
+__bootstrap_setup() {
+    mkdir -p "$SANDBOX/dl" "$HOME/apps"
+    cp "$RCLONEX_REPO_DIR/install.sh" "$SANDBOX/dl/install.sh"
+
+    cat > "$SANDBOX/bin/git" <<EOF
+#!/usr/bin/env bash
+printf 'git %s\n' "\$*" >> "$SANDBOX/git.log"
+
+case "\$1" in
+    clone)
+        dest="\${*: -1}"
+        mkdir -p "\$dest/.git"
+        cp -r "$RCLONEX_REPO_DIR/rclonex" "$RCLONEX_REPO_DIR/cmd" "$RCLONEX_REPO_DIR/lib" "\$dest/"
+        printf '%s\n' "\${*: -2:1}" > "\$dest/.git/origin"
+        ;;
+    -C)
+        dir="\$2"
+        shift 2
+
+        case "\$1" in
+            config) cat -- "\$dir/.git/origin" 2>/dev/null ;;
+            pull) exit "\${GIT_PULL_STATUS:-0}" ;;
+        esac
+        ;;
+esac
+EOF
+
+    cat > "$SANDBOX/bin/ssh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${SSH_REPLY:-git@github.com: Permission denied (publickey).}"
+exit 1
+EOF
+
+    chmod +x "$SANDBOX/bin/git" "$SANDBOX/bin/ssh"
+    : > "$SANDBOX/git.log"
+}
+
+__bootstrap() {
+    run_cmd "$SANDBOX/dl/install.sh" "$@"
+}
+
 test_fresh_install_creates_link_and_pairs_dir_then_is_idempotent() {
     __install --bin-dir "$HOME/bin"
 
@@ -109,7 +154,7 @@ test_uninstall_removes_only_this_repos_link() {
     __install --bin-dir "$HOME/bin" --uninstall
 
     assert_status 1
-    assert_contains "$RUN_STDERR" "does not point to"
+    assert_contains "$RUN_STDERR" "does not point into an rclonex clone"
     assert_eq /nowhere/rclonex "$(readlink -- "$HOME/bin/rclonex")"
 }
 
@@ -117,7 +162,7 @@ test_uninstall_without_link_is_fine_and_force_is_ignored() {
     __install --bin-dir "$HOME/bin" --uninstall --force
 
     assert_status 0
-    assert_contains "$RUN_STDERR" "--force has no effect"
+    assert_contains "$RUN_STDERR" "--force and --branch have no effect"
     assert_contains "$RUN_STDERR" "Not installed"
 }
 
@@ -203,9 +248,140 @@ test_usage_errors_and_help() {
     assert_status 2
     assert_contains "$RUN_STDERR" "--bin-dir requires a value"
 
+    __install --dir ""
+    assert_status 2
+    assert_contains "$RUN_STDERR" "--dir requires a value"
+
     __install --help
     assert_status 0
-    assert_contains "$RUN_STDOUT" "Usage: ./install.sh"
+    assert_contains "$RUN_STDOUT" "./install.sh [OPTIONS]"
+}
+
+test_bootstrap_clones_over_https_into_dot_rclonex() {
+    __bootstrap_setup
+    cd "$HOME/apps"
+
+    __bootstrap --bin-dir "$HOME/bin"
+
+    assert_status 0
+    assert_eq "git clone -- https://github.com/hadi-susanto/rclonex.git $HOME/apps/rclonex" "$(grep clone "$SANDBOX/git.log")"
+    assert_eq "$HOME/apps/rclonex/rclonex" "$(readlink -- "$HOME/bin/rclonex")"
+    assert_contains "$RUN_STDERR" "cloning over HTTPS"
+    assert_contains "$RUN_STDERR" "rclonex runs from $HOME/apps/rclonex"
+
+    cd /
+    run_cmd "$HOME/bin/rclonex" help
+    assert_status 0
+}
+
+test_bootstrap_uses_ssh_when_github_accepts_the_key_and_passes_branch() {
+    __bootstrap_setup
+    export SSH_REPLY="Hi someone! You've successfully authenticated, but GitHub does not provide shell access."
+
+    __bootstrap --dir "$HOME/apps/rx" --branch dev --bin-dir "$HOME/bin"
+
+    assert_status 0
+    assert_eq "git clone --branch dev -- git@github.com:hadi-susanto/rclonex.git $HOME/apps/rx" "$(grep clone "$SANDBOX/git.log")"
+    assert_contains "$RUN_STDERR" "cloning over SSH"
+}
+
+test_bootstrap_takes_dir_and_branch_from_the_environment() {
+    __bootstrap_setup
+
+    RCLONEX_DIR="$HOME/apps/env" RCLONEX_BRANCH=next __bootstrap --bin-dir "$HOME/bin"
+
+    assert_status 0
+    assert_contains "$(cat "$SANDBOX/git.log")" "git clone --branch next -- https://github.com/hadi-susanto/rclonex.git $HOME/apps/env"
+}
+
+test_bootstrap_updates_an_existing_clone_and_ignores_branch() {
+    __bootstrap_setup
+    __bootstrap --dir "$HOME/apps/rclonex" --bin-dir "$HOME/bin"
+    : > "$SANDBOX/git.log"
+
+    __bootstrap --dir "$HOME/apps/rclonex" --bin-dir "$HOME/bin" --branch dev
+
+    assert_status 0
+    assert_contains "$(cat "$SANDBOX/git.log")" "git -C $HOME/apps/rclonex pull --ff-only"
+    assert_not_contains "$(cat "$SANDBOX/git.log")" "git clone"
+    assert_contains "$RUN_STDERR" "--branch is ignored for an existing clone"
+    assert_contains "$RUN_STDERR" "already installed"
+
+    export GIT_PULL_STATUS=1
+    __bootstrap --dir "$HOME/apps/rclonex" --bin-dir "$HOME/bin"
+    assert_status 1
+    assert_contains "$RUN_STDERR" "Cannot update $HOME/apps/rclonex"
+}
+
+test_bootstrap_refuses_a_path_that_is_not_an_rclonex_clone() {
+    __bootstrap_setup
+    mkdir -p "$HOME/apps/rclonex"
+    printf 'mine\n' > "$HOME/apps/rclonex/notes.txt"
+    cd "$HOME/apps"
+
+    __bootstrap --bin-dir "$HOME/bin"
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "$HOME/apps/rclonex exists and is not an rclonex clone"
+    assert_eq "" "$(grep -E 'git clone|pull' "$SANDBOX/git.log" || true)"
+    assert_eq mine "$(cat "$HOME/apps/rclonex/notes.txt")"
+}
+
+test_bootstrap_without_git_fails_with_a_hint() {
+    __bootstrap_setup
+    rm -f "$SANDBOX/bin/git"
+    mock_missing git
+
+    __bootstrap --bin-dir "$HOME/bin"
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "git is required"
+    assert_contains "$RUN_STDERR" "sudo apt install git"
+}
+
+test_bootstrap_runs_when_piped_into_bash() {
+    __bootstrap_setup
+    cd "$HOME/apps"
+
+    # shellcheck disable=SC2016 # $1 and $2 expand in the inner shell
+    run_cmd bash -c 'bash -s -- --bin-dir "$1" < "$2"' _ "$HOME/bin" "$SANDBOX/dl/install.sh"
+
+    assert_status 0
+    assert_eq "$HOME/apps/rclonex/rclonex" "$(readlink -- "$HOME/bin/rclonex")"
+}
+
+test_bootstrap_uninstall_finds_the_clone_through_the_link() {
+    __bootstrap_setup
+    __bootstrap --dir "$HOME/apps/rclonex" --bin-dir "$HOME/bin"
+    cd /
+
+    __bootstrap --bin-dir "$HOME/bin" --uninstall
+
+    assert_status 0
+    assert_no_file "$HOME/bin/rclonex"
+    assert_contains "$RUN_STDERR" "rm -r $HOME/apps/rclonex"
+    assert_file "$HOME/apps/rclonex/rclonex"
+}
+
+test_uninstall_refuses_a_link_into_a_directory_that_is_not_a_clone() {
+    __bootstrap_setup
+    mkdir -p "$HOME/other" "$HOME/bin"
+    printf '#!/bin/sh\n' > "$HOME/other/rclonex"
+    ln -s "$HOME/other/rclonex" "$HOME/bin/rclonex"
+
+    __bootstrap --bin-dir "$HOME/bin" --uninstall
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "does not point into an rclonex clone"
+    assert_file "$HOME/bin/rclonex"
+}
+
+test_local_mode_ignores_dir_and_branch() {
+    __install --bin-dir "$HOME/bin" --dir "$HOME/elsewhere" --branch dev
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "--dir and --branch are ignored: using the clone at $RCLONEX_REPO_DIR"
+    assert_eq "$RCLONEX_REPO_DIR/rclonex" "$(readlink -- "$HOME/bin/rclonex")"
 }
 
 main() {

@@ -20,35 +20,80 @@ rclonex is user-only. It never needs `sudo` and installs nothing system-wide.
 
 ## Install
 
+Go to the directory where the rclonex clone should live, then run the
+installer:
+
 ```bash
-git clone https://github.com/hadi-susanto/rclonex.git
-cd rclonex
-./install.sh
+cd ~/apps
+curl -fsSL https://raw.githubusercontent.com/hadi-susanto/rclonex/main/install.sh | bash
 ```
 
-`install.sh` links `rclonex` into `~/.local/bin` (change it with
-`--bin-dir DIR` or `RCLONEX_BIN_DIR`) and creates `~/.config/rclonex/pairs.d`.
-It refuses to replace an existing file or a link to somewhere else unless you
-pass `--force`. It warns, without failing, when the bin directory is not on
-`PATH`, or when rclone or `fusermount3` is missing. If the bin directory is not
-on `PATH`, add the line it prints to `~/.bashrc` or `~/.profile`:
+> **The clone goes into `./rclonex` under your current directory**
+> (`~/apps/rclonex` above), not into a hidden system location. rclonex runs
+> from that clone, and so do its systemd services, so keep it where it is:
+> moving or deleting it breaks the `rclonex` command and every service.
+> Choose another location with `--dir DIR` (or `RCLONEX_DIR`).
+
+The installer:
+
+1. Clones the repository into `./rclonex`, over SSH when GitHub accepts your
+   SSH key and `github.com` is already in your `known_hosts`, otherwise over
+   HTTPS. If `./rclonex` is already an rclonex clone that you own, it
+   fast-forwards it instead (`git pull --ff-only`). Any other existing
+   `./rclonex` is left alone and the install stops.
+2. Links `rclonex` into `~/.local/bin`. An existing file, or a link to
+   somewhere else, is replaced only with `--force`.
+3. Creates `~/.config/rclonex/pairs.d`. Existing config is never touched.
+4. Warns, without failing, when the bin directory is not on `PATH`, or when
+   rclone or `fusermount3` is missing.
+
+It never uses `sudo` and never installs packages. It needs `git`, and Bash 4.4
+or newer.
+
+Pass options after `bash -s --`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hadi-susanto/rclonex/main/install.sh | bash -s -- --dir ~/apps/rclonex --bin-dir ~/bin
+```
+
+| Option | Environment | Default |
+|---|---|---|
+| `--dir DIR` | `RCLONEX_DIR` | `./rclonex` in the current directory |
+| `--branch B` | `RCLONEX_BRANCH` | the default branch (fresh clones only) |
+| `--bin-dir DIR` | `RCLONEX_BIN_DIR` | `~/.local/bin` |
+| `--force` | | replace a file or foreign link at `<bin-dir>/rclonex` |
+| `--uninstall` | | remove the link (see below) |
+
+If the bin directory is not on `PATH`, add the line the installer prints to
+`~/.bashrc` or `~/.profile`, for example:
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-To update, `git pull` in the clone. The link always points to the clone.
+**Update** by running the same one-liner again from the same directory (or
+with the same `--dir`), or with `git pull` inside the clone.
 
-To uninstall:
+**From a clone:** if you prefer to clone it yourself, run `install.sh` inside
+the clone. It then uses that clone and never clones or pulls:
 
 ```bash
-./install.sh --uninstall
+git clone https://github.com/hadi-susanto/rclonex.git ~/apps/rclonex
+~/apps/rclonex/install.sh
 ```
 
-This removes the link only if it points to this clone. Your pairs and
-services are kept. The installer prints how to disable each service and where
-the config lives, so you can remove them yourself. Services run the clone's
-`rclonex` directly, so disable them before you delete the clone.
+**Uninstall:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hadi-susanto/rclonex/main/install.sh | bash -s -- --uninstall
+```
+
+This removes the `rclonex` link, but only when it points into an rclonex
+clone, and finds the clone through the link. The clone, your pairs, and your
+services are kept: the installer prints how to disable each service and the
+`rm -r` commands for the clone and the config, so you can remove them
+yourself. Disable the services before you delete the clone, since they run
+from it.
 
 ## Quick start
 
