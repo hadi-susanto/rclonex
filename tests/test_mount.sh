@@ -23,7 +23,7 @@ test_background_mount_uses_daemon_and_creates_local() {
     rclonex_run mount photos
 
     assert_status 0
-    assert_contains "$RUN_STDERR" "created LOCAL $SANDBOX/photos"
+    assert_contains "$RUN_STDERR" "Created mount point $SANDBOX/photos"
     assert_contains "$RUN_STDERR" "[ OK ] [photos] mounted od:photos at $SANDBOX/photos"
     assert_eq "rclone listremotes
 rclone $(__mount_args photos) --daemon" "$(mock_calls rclone)"

@@ -3,8 +3,8 @@ set -euo pipefail
 
 # shellcheck source=lib/log.sh
 source "$RCLONEX_LIB/log.sh"
-# shellcheck source=lib/color.sh
-source "$RCLONEX_LIB/color.sh"
+# shellcheck source=lib/table.sh
+source "$RCLONEX_LIB/table.sh"
 # shellcheck source=lib/pairs.sh
 source "$RCLONEX_LIB/pairs.sh"
 # shellcheck source=lib/fuse.sh
@@ -83,50 +83,6 @@ __display_path() {
     printf '%s\n' "$path"
 }
 
-# Prints rows (tab-separated fields) as an aligned table with a bold header.
-__render_table() {
-    local -a rows=("$@")
-    local -a widths=()
-    local -a fields=()
-    local row
-    local index
-    local line
-    local bold
-    local reset
-
-    for row in "${rows[@]}"; do
-        IFS=$'\t' read -r -a fields <<< "$row"
-
-        for index in "${!fields[@]}"; do
-            if (( ${#fields[$index]} > ${widths[$index]:-0} )); then
-                widths[index]=${#fields[$index]}
-            fi
-        done
-    done
-
-    bold="$(color_code 1 bold)"
-    reset="$(color_code 1 reset)"
-
-    for index in "${!rows[@]}"; do
-        IFS=$'\t' read -r -a fields <<< "${rows[$index]}"
-        line=""
-
-        for row in "${!fields[@]}"; do
-            if (( row == ${#fields[@]} - 1 )); then
-                line+="${fields[$row]}"
-            else
-                line+="$(printf '%-*s  ' "${widths[$row]}" "${fields[$row]}")"
-            fi
-        done
-
-        if (( index == 0 )); then
-            printf '%s%s%s\n' "$bold" "$line" "$reset"
-        else
-            printf '%s\n' "$line"
-        fi
-    done
-}
-
 # shellcheck disable=SC2034 # args is filled and read through namerefs
 main() {
     local -A options=()
@@ -177,7 +133,7 @@ main() {
     done
 
     if (( ! options[PORCELAIN] && ${#rows[@]} > 1 )); then
-        __render_table "${rows[@]}"
+        table_render "${rows[@]}"
     fi
 }
 

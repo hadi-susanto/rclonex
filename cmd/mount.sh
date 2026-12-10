@@ -125,34 +125,6 @@ __check_tools() {
     fi
 }
 
-# Makes sure dir is an empty directory, creating it when missing (D8).
-__prepare_mount_point() {
-    local pair="$1"
-    local dir="$2"
-
-    if [[ ! -e "$dir" && ! -L "$dir" ]]; then
-        if ! mkdir -p -- "$dir"; then
-            log_error "[$pair] cannot create LOCAL $dir"
-
-            return 1
-        fi
-
-        log_info "[$pair] created LOCAL $dir"
-    fi
-
-    if [[ ! -d "$dir" ]]; then
-        log_error "[$pair] LOCAL $dir is not a directory"
-
-        return 1
-    fi
-
-    if [[ -n "$(find "$dir" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
-        log_error "[$pair] LOCAL $dir is not empty; a mount point must be empty"
-
-        return 1
-    fi
-}
-
 # shellcheck disable=SC2034 # arrays are filled and read through namerefs
 main() {
     local -A options=()
@@ -179,7 +151,7 @@ main() {
         return 1
     fi
 
-    __prepare_mount_point "$pair" "${config[LOCAL]}" || return 1
+    fuse_prepare_mount_point "${config[LOCAL]}" || return 1
     rclone_mount_args config rclone_args
 
     if (( options[FOREGROUND] )); then
