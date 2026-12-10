@@ -37,7 +37,8 @@ uses `--user`. A non-zero status that is a normal state (from `is-enabled` or
 | `unit_is_active <pair>` | 0 when `is-active` prints `active` or `activating` |
 | `unit_is_self <pair>` | 0 when the cgroup file ends with `/rclonex-<pair>.service` (D11). The file is `${RCLONEX_CGROUP_FILE:-/proc/self/cgroup}`. |
 | `unit_list_files <files_name>` | Fills the sorted paths of `rclonex-*.service` in `unit_dir` |
-| `unit_exec_start <file> <result_name>` | Sets the `ExecStart=` value as text, used by `check` |
+| `unit_exec_path <file> <result_name>` | Sets the executable of the `ExecStart=` line, with the quoting and `%%`/`$$` escapes undone, used by `check` |
+| `unit_pair_name <file>` | Prints the pair ID from `rclonex-<pair>.service` |
 | `unit_manager_available` | 0 when `systemctl --user show-environment` succeeds |
 | `unit_manager_env <name> <result_name>` | Sets the value of one variable from `show-environment` (empty when unset). Returns 1 when the manager is unavailable. Used for `PATH` (D12) and `RCLONE_CONFIG` (D18). |
 | `linger_enabled` | 0 when `loginctl show-user "${USER:-$(id -un)}" --property=Linger --value` prints `yes` |
