@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Bash 4.4+: earlier versions treat "${arr[@]}" of an empty array as unbound
+# under set -u (D19). Plain syntax and printf, since log.sh is not loaded.
+if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4) )); then
+    printf 'rclonex: Bash 4.4 or newer is required (found %s)\n' "$BASH_VERSION" >&2
+    exit 1
+fi
+
 # Entrypoint linked onto PATH. Resolves the real repo location (it is usually
 # called through a symlink), exports the paths every command relies on, and
 # hands over to the router. Inherited values of these variables are always
