@@ -67,10 +67,12 @@ mounting, and permanent mounts as systemd user services.
 Commands:
   list                List pairs
   add <pair>          Create a pair
+  remove <pair>       Delete a pair file
   edit <pair>         Edit a pair file in your editor
   sync <pair>...      Sync pairs (push, pull, or bisync)
   mount <pair>        Mount a mount pair (in the background by default)
   unmount <pair>      Unmount a pair
+  service <action>    Run a mount pair as a systemd user service
   check [<pair>]      Check rclone, remotes, and pair files (read-only)
   help [<command>]    Show this overview or the help of one command
 
@@ -110,13 +112,15 @@ __help_list() {
     cat <<'EOF'
 Usage: rclonex list [--porcelain]
 
-Lists the configured pairs: ID, remote, local directory, and sync mode.
+Lists the configured pairs: ID, remote, local directory, sync mode, whether
+LOCAL is mounted, and the state of the pair's service.
 Pairs whose file is invalid are skipped with a warning.
 
 Options:
   --porcelain   Tab-separated rows without a header or colors, for scripts.
                 Columns: pair, remote, local, sync mode (empty when unset),
-                mounted (yes/no).
+                mounted (yes/no), service enabled and active ("-" without
+                a service, "?" when systemd cannot be reached).
                 New columns are only ever appended.
 
 Examples:
@@ -212,6 +216,55 @@ Examples:
 EOF
 }
 
+__help_remove() {
+    cat <<'EOF'
+Usage: rclonex remove <pair> [-y]
+
+Deletes the pair file. Files in LOCAL and on the remote are not touched.
+Refused while the pair has a service unit (run 'rclonex service disable'
+first) or LOCAL is mounted (run 'rclonex unmount' first).
+
+Options:
+  -y, --yes     Skip the confirmation (required without a terminal)
+
+Examples:
+  rclonex remove photos
+  rclonex remove photos -y
+EOF
+}
+
+__help_service() {
+    cat <<'EOF'
+Usage: rclonex service enable|disable|restart <pair>
+       rclonex service status [<pair>] [--porcelain]
+
+Runs a mount pair permanently as the systemd user service
+rclonex-<pair>.service. The unit only runs 'rclonex mount --foreground
+<pair>', so the pair file stays the only source of settings.
+
+Actions:
+  enable     Write the unit, then enable and start it. LOCAL is created when
+             missing and must be empty. Re-running it after a change
+             rewrites the unit; run 'restart' to apply it.
+  disable    Stop and disable the service, then delete the unit. The unit is
+             kept when stopping fails (for example files open in LOCAL).
+  restart    Restart the service, for example after 'rclonex edit'.
+  status     Table of rclonex services: pair, enabled, active, pair file
+             (ok, orphan, invalid), managed by rclonex.
+
+Options:
+  --porcelain   With status: tab-separated rows, no header or colors
+
+Without linger, user services start only when you log in. To start them at
+boot, run: loginctl enable-linger "$USER" (rclonex never runs it).
+
+Examples:
+  rclonex service enable photos
+  rclonex service status
+  rclonex service restart photos
+EOF
+}
+
 __help_check() {
     cat <<'EOF'
 Usage: rclonex check [<pair>] [--offline]
@@ -288,6 +341,14 @@ main() {
 
         mount)
             __help_mount
+            ;;
+
+        remove)
+            __help_remove
+            ;;
+
+        service)
+            __help_service
             ;;
 
         unmount)

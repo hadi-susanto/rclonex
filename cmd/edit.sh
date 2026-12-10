@@ -5,6 +5,8 @@ set -euo pipefail
 source "$RCLONEX_LIB/log.sh"
 # shellcheck source=lib/pairs.sh
 source "$RCLONEX_LIB/pairs.sh"
+# shellcheck source=lib/systemd.sh
+source "$RCLONEX_LIB/systemd.sh"
 # shellcheck source=lib/prompt.sh
 source "$RCLONEX_LIB/prompt.sh"
 
@@ -106,6 +108,19 @@ __find_editor() {
     return 1
 }
 
+# Returns 0 when the edited copy turns a pair that has a unit into a sync
+# pair (D15): its service would then refuse to mount it on every start.
+__adds_sync_mode_with_unit() {
+    local pair="$1"
+    local old_mode="$2"
+    local new_mode="$3"
+    local unit
+
+    unit="$(unit_path "$pair")"
+
+    [[ -z "$old_mode" && -n "$new_mode" ]] && [[ -e "$unit" || -L "$unit" ]]
+}
+
 __cleanup() {
     if [[ -n "$__edit_tmp" ]]; then
         rm -f -- "$__edit_tmp"
@@ -118,6 +133,8 @@ main() {
     local -a args=()
     local -a editor=()
     local -A config=()
+    local -A old_config=()
+    local old_mode=""
     local pair
     local file
     local status
@@ -146,6 +163,10 @@ main() {
         return 1
     fi
 
+    if pair_load "$pair" old_config 2>/dev/null; then
+        old_mode="${old_config[SYNC_MODE]}"
+    fi
+
     while true; do
         status=0
         "${editor[@]}" "$__edit_tmp" || status=$?
@@ -163,7 +184,11 @@ main() {
         fi
 
         if pair_load_file "$__edit_tmp" "$pair" config; then
-            break
+            if ! __adds_sync_mode_with_unit "$pair" "$old_mode" "${config[SYNC_MODE]}"; then
+                break
+            fi
+
+            log_error "[$pair] has a service; a sync pair cannot be mounted. Run 'rclonex service disable $pair' before adding SYNC_MODE"
         fi
 
         if ! ask_confirm "The pair is invalid. Edit again?" 1; then
@@ -181,6 +206,10 @@ main() {
 
     __edit_tmp=""
     log_success "Saved pair $pair"
+
+    if unit_is_active "$pair"; then
+        log_warn "[$pair] its service is running; run 'rclonex service restart $pair' to apply the change"
+    fi
 }
 
 trap '__cleanup' EXIT

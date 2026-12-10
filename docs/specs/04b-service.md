@@ -11,10 +11,12 @@ and the unit, linger and `PATH` checks in `check`. Builds on 04a.
 |---|---|
 | `lib/systemd.sh` | new |
 | `cmd/service.sh`, `cmd/remove.sh` | new |
+| `lib/table.sh` | new: the table renderer moved out of `list.sh`, shared with `service status` |
+| `lib/fuse.sh` | add `fuse_prepare_mount_point` (create a missing LOCAL, refuse a non-empty one), shared by `mount` and `service enable` |
 | `cmd/mount.sh`, `cmd/unmount.sh` | add the service guards (D11) |
 | `cmd/list.sh`, `cmd/edit.sh`, `cmd/check.sh` | extend |
 | `cmd/main.sh`, `cmd/help.sh` | route and document `service`, `remove` |
-| `CLAUDE.md` | D10–D12, unit writing with `ln`, `RCLONEX_CGROUP_FILE` |
+| `CLAUDE.md` | D10–D12, D14–D18, unit writing with `ln`, `RCLONEX_CGROUP_FILE` |
 
 ## `lib/systemd.sh`
 
@@ -29,7 +31,7 @@ uses `--user`. A non-zero status that is a normal state (from `is-enabled` or
 | `unit_path <pair>` | Prints the full path |
 | `unit_is_managed <file>` | 0 when the first line is exactly `# Managed by rclonex` |
 | `unit_escape_arg <arg>` | Prints `arg` escaped for `ExecStart`: `%` becomes `%%`, `$` becomes `$$`. If the value contains whitespace, `"`, `'`, `\` or `;`, it is wrapped in `"…"` with `\` and `"` backslash-escaped. |
-| `unit_write <pair> <exec_name>` | `exec_name` is an indexed array of `ExecStart` argv. Writes the unit (below) to a dotfile temp in `unit_dir`. New unit: `ln` the temp into place, then remove the temp; `ln` fails when the target exists, so the write is atomic and never overwrites (same as `pair_write`). Existing managed unit: `mv -f`. Existing unmanaged unit: return 1. Runs `unit_daemon_reload` afterwards. |
+| `unit_write <pair> <exec_name> [<changed_name>]` | `exec_name` is an indexed array of `ExecStart` argv. Builds the unit (below). Existing unmanaged unit: return 1. Existing managed unit with the same content: nothing is written and no reload runs (D14). Otherwise it writes a dotfile temp in `unit_dir`: a new unit is `ln`ed into place and the temp removed (`ln` fails when the target exists, so the write is atomic and never overwrites, same as `pair_write`); a changed managed unit is replaced with `mv -f`. Runs `unit_daemon_reload` after a write. The optional `changed_name` variable is set to `1` when the file was written, `0` otherwise. |
 | `unit_remove <pair>` | Refuses (returns 1) when the unit is unmanaged. Removes the file and reloads. |
 | `unit_daemon_reload` | `systemctl --user daemon-reload` |
 | `unit_enable_now` / `unit_disable_now` / `unit_restart <pair>` | `systemctl --user enable --now` / `disable --now` / `restart` |
@@ -37,9 +39,10 @@ uses `--user`. A non-zero status that is a normal state (from `is-enabled` or
 | `unit_is_active <pair>` | 0 when `is-active` prints `active` or `activating` |
 | `unit_is_self <pair>` | 0 when the cgroup file ends with `/rclonex-<pair>.service` (D11). The file is `${RCLONEX_CGROUP_FILE:-/proc/self/cgroup}`. |
 | `unit_list_files <files_name>` | Fills the sorted paths of `rclonex-*.service` in `unit_dir` |
-| `unit_exec_start <file> <result_name>` | Sets the `ExecStart=` value as text, used by `check` |
+| `unit_exec_path <file> <result_name>` | Sets the executable of the `ExecStart=` line, with the quoting and `%%`/`$$` escapes undone, used by `check` |
+| `unit_pair_name <file>` | Prints the pair ID from `rclonex-<pair>.service` |
 | `unit_manager_available` | 0 when `systemctl --user show-environment` succeeds |
-| `unit_manager_path <result_name>` | Sets `PATH` from `show-environment` |
+| `unit_manager_env <name> <result_name>` | Sets the value of one variable from `show-environment` (empty when unset). Returns 1 when the manager is unavailable. Used for `PATH` (D12) and `RCLONE_CONFIG` (D18). |
 | `linger_enabled` | 0 when `loginctl show-user "${USER:-$(id -un)}" --property=Linger --value` prints `yes` |
 
 `RCLONEX_CGROUP_FILE` is a path override like `RCLONEX_CONFIG_DIR` and
@@ -85,23 +88,24 @@ keeps retrying until the network is up. A user unit cannot wait for
 
 ## `cmd/service.sh`
 
-`service enable|disable|status|restart [<pair>]`. `CMD` holds the action and
+`service enable|disable|status|restart [<pair>] [--porcelain]`. `CMD` holds the action and
 may be set only once.
 
 Validation (2): one action. `enable`/`restart` need an existing pair that
 loads; `enable` also needs a mount pair (D13). `disable` needs a valid ID
 only, so it can also clean up an orphan unit whose pair file is gone.
-`status` takes an optional ID.
+`status` takes an optional ID and `--porcelain` (D17); `--porcelain` with
+another action is a usage error.
 
 All actions return 1 with a clear message when `unit_manager_available` fails
 (no user bus, for example over SSH without linger).
 
 | Action | Flow |
 |---|---|
-| `enable` | 1. rclone is present and the remote exists. 2. An unmanaged unit at the path → refuse. 3. LOCAL is already mounted: when the unit is active, this is a re-enable (go to step 5); otherwise it is a manual mount, so refuse (`unmount first`). 4. Create LOCAL if missing, and refuse a LOCAL that is not empty. 5. `unit_write` with `("$RCLONEX_ROOT/rclonex" mount --foreground "$pair")`. 6. `unit_enable_now`. On failure, log an error with the hint `journalctl --user -u rclonex-<pair>`, return 1. 7. Linger off → warn and print `loginctl enable-linger "$USER"`. Never run it. 8. Rclone outside the manager's `PATH` (the directory of `command -v rclone` is not in `unit_manager_path`) → warn (D12). |
-| `disable` | No unit → `log_info "not enabled"`, return 0. Unmanaged unit → refuse. Otherwise `unit_disable_now`, then `unit_remove`. |
+| `enable` | 1. rclone is present and the remote exists. 2. An unmanaged unit at the path → refuse. 3. LOCAL is already mounted: when the unit is active, this is a re-enable (go to step 5); otherwise it is a manual mount, so refuse (`unmount first`). 4. Create LOCAL if missing, and refuse a LOCAL that is not empty. 5. `unit_write` with `("$RCLONEX_ROOT/rclonex" mount --foreground "$pair")`. When the unit was rewritten while active, warn `run 'rclonex service restart <pair>' to apply`; never restart automatically, because a restart unmounts (D14). 6. `unit_enable_now`. On failure, log an error with the hint `journalctl --user -u rclonex-<pair>`, return 1. 7. Linger off → warn and print `loginctl enable-linger "$USER"`. Never run it. 8. Rclone outside the manager's `PATH` (the directory of `command -v rclone` is not in the manager's `PATH`) → warn (D12). 9. `RCLONE_CONFIG` set in the current environment but different or unset in the manager's → warn that the service will not see it (D18). |
+| `disable` | No unit → `log_info "not enabled"`, return 0. Unmanaged unit → refuse. Otherwise `unit_disable_now`, then `unit_remove`. When `disable --now` fails (for example the unmount on stop fails because files are open), keep the unit file, log an error with the `journalctl --user -u rclonex-<pair>` hint, and return 1 (D16). |
 | `restart` | Managed unit required. Reload the pair first, so a broken edit fails here instead of in the journal. Then `unit_restart`. |
-| `status` | Prints a table to stdout: PAIR, ENABLED, ACTIVE, PAIR FILE (`ok` / `orphan`), for every `rclonex-*.service`, or only for the given pair. |
+| `status` | Prints a table to stdout: PAIR, ENABLED, ACTIVE, PAIR FILE (`ok` / `orphan` / `invalid`), MANAGED (`yes` / `no`), for every `rclonex-*.service`, or only for the given pair. `--porcelain`: the same columns tab-separated, no header, no colors (D17). |
 
 ## `cmd/remove.sh` (moved from step 2, D4)
 
@@ -122,16 +126,23 @@ All actions return 1 with a clear message when `unit_manager_available` fails
 
 - **`list`** appends ENABLED and ACTIVE (the `unit_state` words, `-` when
   there is no unit). When the user manager is unavailable, they show `?`.
-- **`edit`**: after a saved change while the unit is active, warn `run
-  'rclonex service restart <pair>' to apply`.
+- **`edit`**:
+  - Refuses to save (the copy is discarded like any invalid edit, with the
+    "Edit again?" choice) when the change adds `SYNC_MODE` while the pair has
+    a unit: `run 'rclonex service disable <pair>' first` (D15). A mount pair
+    with a unit would otherwise become a sync pair that its own service
+    refuses to mount, and the unit would fail on every restart.
+  - After a saved change while the unit is active, warn `run 'rclonex
+    service restart <pair>' to apply`.
 - **`check`** adds:
 
   | Check | Result |
   |---|---|
-  | User manager | OK, or WARN (the unit checks below become SKIP) |
-  | Each `rclonex-*.service` | unmanaged → WARN. Managed: the `ExecStart` executable is missing → FAIL (the repo moved: run `service enable` again). The pair file is missing → WARN orphan (`service disable <pair>`). |
+  | User manager | OK. When unreachable: WARN if units exist (their state and the linger/environment checks are skipped), INFO otherwise. |
+  | Each `rclonex-*.service` | unmanaged → WARN. Managed: OK with the enabled/active words, or FAIL when the `ExecStart` executable is missing (the repo moved: run `service enable` again). The pair file is missing → WARN orphan (`service disable <pair>`). These file checks run even without the user manager. |
   | Linger | OK when on. When off: WARN if any unit is enabled, INFO otherwise. Always print the `loginctl` hint, never run it. |
   | rclone in the manager's `PATH` | WARN when the directory is missing and any unit exists (D12) |
+  | `RCLONE_CONFIG` | WARN when it is set in the current environment, differs in the manager's, and any unit exists (D18) |
 
 ## Tests (`tests/test_systemd.sh`, `test_service.sh`, `test_remove.sh`, plus `test_mount.sh`, `test_unmount.sh`, `test_list.sh`, `test_edit.sh`, `test_check.sh`)
 
@@ -146,7 +157,15 @@ Linger value).
   call `loginctl enable-linger`. A sync pair is refused (2).
 - An unmanaged unit at the path: `enable` and `disable` both refuse, and the
   file is unchanged.
-- `service disable` on an orphan (pair file deleted) removes the unit.
+- `service disable` on an orphan (pair file deleted) removes the unit. A
+  failing `disable --now` keeps the unit file and exits 1 (D16).
+- Re-enabling an active pair with an unchanged unit writes nothing and runs
+  no `daemon-reload`; with a changed unit it rewrites, warns to restart, and
+  never calls `restart` (D14).
+- `service status --porcelain` prints tab-separated rows (D17).
+- `edit` refuses to add `SYNC_MODE` while a unit exists (D15).
+- `RCLONE_CONFIG` set in the test environment but not in the mocked
+  `show-environment` warns in `enable` and `check` (D18).
 - `mount` refuses when the unit is active, and is allowed when
   `RCLONEX_CGROUP_FILE` points to a fixture ending in
   `/rclonex-<pair>.service`. `unmount` refuses when the unit is active.

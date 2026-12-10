@@ -24,9 +24,9 @@ test_table_shows_pairs_with_header() {
     rclonex_run list
 
     assert_status 0
-    assert_eq "PAIR    REMOTE              LOCAL         SYNC    MOUNTED
-docs    onedrive:Documents  ~/Documents   bisync  no
-photos  gdrive:Photos       /data/photos  -       no" "$RUN_STDOUT"
+    assert_eq "PAIR    REMOTE              LOCAL         SYNC    MOUNTED  ENABLED  ACTIVE
+docs    onedrive:Documents  ~/Documents   bisync  no       -        -
+photos  gdrive:Photos       /data/photos  -       no       -        -" "$RUN_STDOUT"
 }
 
 test_porcelain_is_tab_separated_raw_and_uncolored() {
@@ -37,7 +37,7 @@ test_porcelain_is_tab_separated_raw_and_uncolored() {
     rclonex_run list --porcelain
 
     assert_status 0
-    assert_eq "docs"$'\t'"onedrive:Documents"$'\t'"$HOME/Documents"$'\t'"bisync"$'\t'"no"$'\n'"photos"$'\t'"gdrive:Photos"$'\t'"/data/photos"$'\t'$'\t'"no" "$RUN_STDOUT"
+    assert_eq "docs"$'\t'"onedrive:Documents"$'\t'"$HOME/Documents"$'\t'"bisync"$'\t'"no"$'\t-\t-\n'"photos"$'\t'"gdrive:Photos"$'\t'"/data/photos"$'\t'$'\t'"no"$'\t-\t-' "$RUN_STDOUT"
     assert_not_contains "$RUN_STDOUT" $'\e['
 }
 
@@ -57,7 +57,7 @@ test_invalid_pair_is_skipped_with_warning() {
     rclonex_run list --porcelain
 
     assert_status 0
-    assert_eq "good"$'\t'"od:"$'\t'"/data/good"$'\t'$'\t'"no" "$RUN_STDOUT"
+    assert_eq "good"$'\t'"od:"$'\t'"/data/good"$'\t'$'\t'"no"$'\t-\t-' "$RUN_STDOUT"
     assert_contains "$RUN_STDERR" "[WARN] [bad] invalid"
     assert_contains "$RUN_STDERR" "LOCAL is required"
 }
@@ -99,7 +99,31 @@ test_mounted_column_shows_yes() {
 
     rclonex_run list --porcelain
 
-    assert_eq "docs"$'\t'"od:"$'\t'"/data/docs"$'\t'$'\t'"yes" "$RUN_STDOUT"
+    assert_eq "docs"$'\t'"od:"$'\t'"/data/docs"$'\t'$'\t'"yes"$'\t-\t-' "$RUN_STDOUT"
+}
+
+test_service_columns_show_unit_state() {
+    __put docs $'REMOTE=od:\nLOCAL=/data/docs\n'
+    __put photos $'REMOTE=od:\nLOCAL=/data/photos\n'
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n' > "$RCLONEX_UNIT_DIR/rclonex-photos.service"
+    mock_reply systemctl.is-enabled 0 $'enabled\n'
+    mock_reply systemctl.is-active 0 $'active\n'
+
+    rclonex_run list --porcelain
+
+    assert_eq "docs"$'\t'"od:"$'\t'"/data/docs"$'\t\tno\t-\t-\n'"photos"$'\t'"od:"$'\t'"/data/photos"$'\t\tno\tenabled\tactive' "$RUN_STDOUT"
+}
+
+test_service_columns_show_question_marks_without_manager() {
+    __put photos $'REMOTE=od:\nLOCAL=/data/photos\n'
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n' > "$RCLONEX_UNIT_DIR/rclonex-photos.service"
+    mock_reply systemctl.show-environment 1
+
+    rclonex_run list --porcelain
+
+    assert_eq "photos"$'\t'"od:"$'\t'"/data/photos"$'\t\tno\t?\t?' "$RUN_STDOUT"
 }
 
 main() {

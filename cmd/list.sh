@@ -3,12 +3,14 @@ set -euo pipefail
 
 # shellcheck source=lib/log.sh
 source "$RCLONEX_LIB/log.sh"
-# shellcheck source=lib/color.sh
-source "$RCLONEX_LIB/color.sh"
+# shellcheck source=lib/table.sh
+source "$RCLONEX_LIB/table.sh"
 # shellcheck source=lib/pairs.sh
 source "$RCLONEX_LIB/pairs.sh"
 # shellcheck source=lib/fuse.sh
 source "$RCLONEX_LIB/fuse.sh"
+# shellcheck source=lib/systemd.sh
+source "$RCLONEX_LIB/systemd.sh"
 
 # shellcheck disable=SC2034 # namerefs write to the caller's arrays
 __parse_args() {
@@ -69,6 +71,42 @@ __validate_options() {
     fi
 }
 
+# Fills state_name with ENABLED/ACTIVE: "-" without a unit, "?" when the
+# user manager cannot be reached. manager_name caches that check
+# (-1 unknown, 1 reachable, 0 not).
+# shellcheck disable=SC2034,SC2178 # namerefs write to the caller's variables
+__service_state() {
+    local pair="$1"
+    local manager_name="$2"
+    local state_name="$3"
+    local -n manager_ref="$manager_name"
+    local -n service_state_ref="$state_name"
+    local unit
+
+    service_state_ref=([ENABLED]="-" [ACTIVE]="-")
+    unit="$(unit_path "$pair")"
+
+    if [[ ! -e "$unit" ]]; then
+        return 0
+    fi
+
+    if (( manager_ref < 0 )); then
+        manager_ref=0
+
+        if unit_manager_available; then
+            manager_ref=1
+        fi
+    fi
+
+    if (( ! manager_ref )); then
+        service_state_ref=([ENABLED]="?" [ACTIVE]="?")
+
+        return 0
+    fi
+
+    unit_state "$pair" "$state_name"
+}
+
 # Shows $HOME/... as ~/... for the table only.
 __display_path() {
     local path="$1"
@@ -83,50 +121,6 @@ __display_path() {
     printf '%s\n' "$path"
 }
 
-# Prints rows (tab-separated fields) as an aligned table with a bold header.
-__render_table() {
-    local -a rows=("$@")
-    local -a widths=()
-    local -a fields=()
-    local row
-    local index
-    local line
-    local bold
-    local reset
-
-    for row in "${rows[@]}"; do
-        IFS=$'\t' read -r -a fields <<< "$row"
-
-        for index in "${!fields[@]}"; do
-            if (( ${#fields[$index]} > ${widths[$index]:-0} )); then
-                widths[index]=${#fields[$index]}
-            fi
-        done
-    done
-
-    bold="$(color_code 1 bold)"
-    reset="$(color_code 1 reset)"
-
-    for index in "${!rows[@]}"; do
-        IFS=$'\t' read -r -a fields <<< "${rows[$index]}"
-        line=""
-
-        for row in "${!fields[@]}"; do
-            if (( row == ${#fields[@]} - 1 )); then
-                line+="${fields[$row]}"
-            else
-                line+="$(printf '%-*s  ' "${widths[$row]}" "${fields[$row]}")"
-            fi
-        done
-
-        if (( index == 0 )); then
-            printf '%s%s%s\n' "$bold" "$line" "$reset"
-        else
-            printf '%s\n' "$line"
-        fi
-    done
-}
-
 # shellcheck disable=SC2034 # args is filled and read through namerefs
 main() {
     local -A options=()
@@ -135,6 +129,8 @@ main() {
     local -a rows=()
     local pair
     local mounted
+    local manager=-1
+    local -A state=()
 
     __parse_args options args "$@" || return $?
 
@@ -152,7 +148,7 @@ main() {
         return 0
     fi
 
-    rows=($'PAIR\tREMOTE\tLOCAL\tSYNC\tMOUNTED')
+    rows=($'PAIR\tREMOTE\tLOCAL\tSYNC\tMOUNTED\tENABLED\tACTIVE')
 
     for pair in "${pairs[@]}"; do
         local -A config=()
@@ -168,16 +164,18 @@ main() {
             mounted="yes"
         fi
 
+        __service_state "$pair" manager state
+
         if (( options[PORCELAIN] )); then
-            printf '%s\t%s\t%s\t%s\t%s\n' "$pair" "${config[REMOTE]}" "${config[LOCAL]}" "${config[SYNC_MODE]}" "$mounted"
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pair" "${config[REMOTE]}" "${config[LOCAL]}" "${config[SYNC_MODE]}" "$mounted" "${state[ENABLED]}" "${state[ACTIVE]}"
             continue
         fi
 
-        rows+=("$pair"$'\t'"${config[REMOTE]}"$'\t'"$(__display_path "${config[LOCAL]}")"$'\t'"${config[SYNC_MODE]:--}"$'\t'"$mounted")
+        rows+=("$pair"$'\t'"${config[REMOTE]}"$'\t'"$(__display_path "${config[LOCAL]}")"$'\t'"${config[SYNC_MODE]:--}"$'\t'"$mounted"$'\t'"${state[ENABLED]}"$'\t'"${state[ACTIVE]}")
     done
 
     if (( ! options[PORCELAIN] && ${#rows[@]} > 1 )); then
-        __render_table "${rows[@]}"
+        table_render "${rows[@]}"
     fi
 }
 

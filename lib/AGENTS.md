@@ -3,7 +3,7 @@
 This directory contains the reusable Bash libraries that rclonex command
 scripts source: `color.sh`, `log.sh`, `prompt.sh` (with its private backends
 `__prompt-basic.sh` and `__prompt-whiptail.sh`), `rclone.sh`, `pairs.sh`,
-`systemd.sh`, and `fuse.sh`.
+`systemd.sh`, `fuse.sh`, and `table.sh`.
 
 The root `AGENTS.md` rules apply here too. This file adds the rules specific to
 libraries.
@@ -121,6 +121,7 @@ color.sh  →  log.sh  →  prompt.sh | rclone.sh | pairs.sh | systemd.sh | fuse
 ```
 
 - `color.sh` has no dependencies.
+- `table.sh` depends only on `color.sh` (it sits beside `log.sh`).
 - `log.sh` depends only on `color.sh`.
 - `prompt.sh`, `rclone.sh`, `pairs.sh`, `systemd.sh`, and `fuse.sh` may use
   `log.sh` and `color.sh`, but not each other. If one needs another's result, the command
@@ -141,6 +142,7 @@ Each library has one responsibility:
 | `prompt.sh` + backends | Choosing a backend and `ask_text`, `ask_confirm`, `ask_choice` | Deciding when to ask, validating answers, any rclone/pair/systemd logic |
 | `rclone.sh` | Finding rclone and its version, remote existence (`listremotes`), reachability checks, building rclone argument arrays | Pair file parsing, systemd |
 | `pairs.sh` | Config paths, pair ID rules, discovering `pairs.d`, parsing and validating pair files and `rclonex.conf`, merging defaults, writing new pair files | rclone calls, systemd |
+| `table.sh` | Rendering tab-separated rows as an aligned table with a bold header on stdout | Data gathering, logging |
 | `fuse.sh` | Finding `fusermount3`/`fusermount`, mount-point state (`mountpoint`), unmounting | rclone calls, pair parsing, systemd |
 | `systemd.sh` | Unit paths and names, unit file writing and escaping, the ownership marker, enable/disable/state queries, daemon-reload, linger state | Pair parsing, rclone calls |
 

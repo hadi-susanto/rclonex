@@ -53,6 +53,45 @@ fuse_is_mounted() {
 }
 
 ##
+# fuse_prepare_mount_point <dir>
+#
+# Makes sure dir is an empty directory, creating it when missing. A
+# non-empty mount point is refused, because rclone mount fails on it.
+#
+# Parameters:
+#   dir    Absolute path of the mount point.
+#
+# Returns:
+#   1 when dir cannot be created, is not a directory, or is not empty
+#   (logged).
+#
+fuse_prepare_mount_point() {
+    local dir="$1"
+
+    if [[ ! -e "$dir" && ! -L "$dir" ]]; then
+        if ! mkdir -p -- "$dir"; then
+            log_error "Cannot create mount point $dir"
+
+            return 1
+        fi
+
+        log_info "Created mount point $dir"
+    fi
+
+    if [[ ! -d "$dir" ]]; then
+        log_error "Mount point $dir is not a directory"
+
+        return 1
+    fi
+
+    if [[ -n "$(find "$dir" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
+        log_error "Mount point $dir is not empty"
+
+        return 1
+    fi
+}
+
+##
 # fuse_unmount <dir>
 #
 # Unmounts a FUSE mount with `fusermount3 -u` (or `fusermount -u`). Never

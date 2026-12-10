@@ -79,6 +79,18 @@ test_help_forms() {
     assert_contains "$RUN_STDOUT" "Usage: rclonex unmount <pair>"
 }
 
+test_active_service_is_refused() {
+    __pair photos
+    mock_reply mountpoint 0
+    mock_reply systemctl.is-active 0 $'active\n'
+
+    rclonex_run unmount photos
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "use 'rclonex service disable|restart photos'"
+    assert_no_mock_calls fusermount3
+}
+
 main() {
     harness_main
 }
