@@ -17,7 +17,7 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh` and its backends, no `exit`, results through namerefs |
 | `tests/AGENTS.md` | Test suite: runner, sandbox, mocks, asserts, one file per area, Ctrl+C handling |
 | `README.md` | User docs: install, quick start, config format, commands |
-| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D13) |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D18) |
 
 Status: new project. This file is the design spec until the code exists. Once a
 part is implemented the source is authoritative: update this file and
@@ -87,11 +87,11 @@ tests/fixtures/          # fixture test files for the runner's own tests
 | `list [--porcelain]` | Table of pair, remote, local, sync mode, mounted?, service enabled/active. `--porcelain` prints tab-separated rows to stdout with no colors. |
 | `add <pair> [-r R] [-l L] [-s M] [-f F]` | Writes `pairs.d/<pair>.conf` (`--remote`, `--local`, `--sync-mode push\|pull\|bisync\|none`, `--filter-from`). Prompts for missing values on a TTY, otherwise exits 2. Never overwrites an existing file. `MOUNT_*` keys are set with `edit`. |
 | `remove <pair>` | Deletes the pair file. Refuses while the pair is mounted or has a unit (tell the user to run `service disable` first). Asks for confirmation unless `-y`. |
-| `edit <pair>` | Opens `$VISUAL`, then `$EDITOR`, then `nano`, then `vi` on a temporary copy, and replaces the pair file only when the copy validates (otherwise offers to edit again or discards the change). Warns that an active service needs `service restart`. |
+| `edit <pair>` | Opens `$VISUAL`, then `$EDITOR`, then `nano`, then `vi` on a temporary copy, and replaces the pair file only when the copy validates (otherwise offers to edit again or discards the change). Warns that an active service needs `service restart`, and refuses to add `SYNC_MODE` to a pair that has a unit. |
 | `sync <pair>... [--dry-run] [--resync] [-y]` | Checks that each remote exists and is reachable first (a failure fails only that pair). `--resync` on a pair that is not `bisync` exits 2. After a failed `bisync` without `--resync` it prints a hint, never adds the flag. `push` = `rclone sync LOCAL REMOTE`, `pull` = `rclone sync REMOTE LOCAL`, `bisync` = `rclone bisync LOCAL REMOTE`. `push`/`pull` delete files on the destination, so they show the direction and ask for confirmation unless `-y` or `--dry-run`. `--resync` is passed only when the user gives it, never added automatically. |
 | `mount <pair> [--foreground]` | Mount pairs only. Creates a missing LOCAL and refuses a non-empty one. Without `--foreground`, uses rclone `--daemon`. Refuses while the pair's service is active or LOCAL is already a mount point. With `--foreground`, finishes with `exec rclone mount ...` so the process keeps its PID (required for `Type=notify`). |
 | `unmount <pair>` | `fusermount3 -u` (falls back to `fusermount -u`) on LOCAL. Refuses if the pair's service owns the mount (points to `service disable`/`restart`). |
-| `service enable\|disable\|status\|restart [<pair>]` | Manages `rclonex-<pair>.service` (see below). `status` without a pair lists all rclonex units. |
+| `service enable\|disable\|status\|restart [<pair>]` | Manages `rclonex-<pair>.service` (see below). `status` without a pair lists all rclonex units; `status --porcelain` prints tab-separated rows. |
 | `check [<pair>] [--offline]` | One `OK`/`WARN`/`FAIL`/`SKIP`/`INFO` line per check on stdout, summary on stderr: rclone present and version, fusermount, pair files parse, remotes exist (`rclone listremotes`), remotes reachable (skipped with `--offline`), LOCAL usable, unit `ExecStart` path exists, orphan units without a pair, linger state (`loginctl show-user`). Exit 1 on any FAIL. Read-only. |
 
 Exit codes: 0 = success, 1 = failure, 2 = usage error or a confirmation that
@@ -167,9 +167,18 @@ SYNC_MODE="bisync"
   There is no `ExecStop`, because rclone unmounts on SIGTERM. `RestartSec=10s`
   keeps restarts within systemd's start limit while the network comes up.
 - Write to a temp file in the unit directory, then `ln` it into place for a
-  new unit (atomic, never overwrites) or `mv -f` over a managed one. Run
+  new unit (atomic, never overwrites) or `mv -f` over a managed one. An
+  unchanged unit is not rewritten. A unit rewritten while active is not
+  restarted automatically (a restart unmounts); `enable` says to run
+  `service restart`. `disable` keeps the unit file when stopping fails. Run
   `systemctl --user daemon-reload` after every write or removal. `enable`
   creates LOCAL if it is missing and refuses a LOCAL that is not empty.
+- `mount` refuses while the pair's unit is active, except inside that very
+  unit (`/proc/self/cgroup` ends with `/rclonex-<pair>.service`).
+  `RCLONEX_CGROUP_FILE` overrides that path for tests.
+- The service sees the user manager's environment, not the shell's: `enable`
+  and `check` warn when rclone's directory is not on the manager's `PATH` or
+  `RCLONE_CONFIG` differs there.
 - Without linger, user services start only at login. `check` and
   `service enable` report this and print `loginctl enable-linger "$USER"`; they
   never run it.
