@@ -143,7 +143,7 @@ Each library has one responsibility:
 | `rclone.sh` | Finding rclone and its version, remote existence (`listremotes`), reachability checks, building rclone argument arrays | Pair file parsing, systemd |
 | `pairs.sh` | Config paths, pair ID rules, discovering `pairs.d`, parsing and validating pair files and `rclonex.conf`, merging defaults, writing new pair files | rclone calls, systemd |
 | `table.sh` | Rendering tab-separated rows as an aligned table with a bold header on stdout | Data gathering, logging |
-| `fuse.sh` | Finding `fusermount3`/`fusermount`, mount-point state (`mountpoint`), unmounting | rclone calls, pair parsing, systemd |
+| `fuse.sh` | Finding `fusermount3`/`fusermount`, mount state (`mountpoint`, plus the mount table for stale mounts), unmounting and clearing stale mounts | rclone calls, pair parsing, systemd |
 | `systemd.sh` | Unit paths and names, unit file writing and escaping, the ownership marker, enable/disable/state queries, daemon-reload, linger state | Pair parsing, rclone calls |
 
 When a library starts serving unrelated purposes, split it, and update this
