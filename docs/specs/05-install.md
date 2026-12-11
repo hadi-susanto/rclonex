@@ -161,7 +161,7 @@ Sections:
 7. Safety notes: push and pull delete files on the destination, the first
    bisync run needs `--resync`, use `--dry-run` first.
 8. Environment variables: `RCLONEX_CONFIG_DIR`, `RCLONEX_UNIT_DIR`,
-   `RCLONEX_PROMPT`, `RCLONEX_BIN_DIR`, `NO_COLOR`, `FORCE_COLOR`, `VISUAL`,
+   `RCLONEX_BIN_DIR`, `NO_COLOR`, `FORCE_COLOR`, `VISUAL`,
    `EDITOR`.
 9. License: MIT.
 

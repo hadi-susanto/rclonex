@@ -352,7 +352,6 @@ login before the network is up.
 |---|---|
 | `RCLONEX_CONFIG_DIR` | Config directory (default `$XDG_CONFIG_HOME/rclonex`, else `~/.config/rclonex`) |
 | `RCLONEX_UNIT_DIR` | Unit directory (default `$XDG_CONFIG_HOME/systemd/user`, else `~/.config/systemd/user`) |
-| `RCLONEX_PROMPT` | `basic` forces plain terminal prompts (a whiptail style is planned) |
 | `RCLONEX_BIN_DIR` | Bin directory for `install.sh` (default `~/.local/bin`) |
 | `NO_COLOR` | Any non-empty value disables colors |
 | `FORCE_COLOR` | Any value other than `0` forces colors, unless `NO_COLOR` is set |

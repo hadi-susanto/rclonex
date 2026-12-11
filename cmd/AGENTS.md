@@ -253,7 +253,7 @@ intended result.
 
 Deciding when to ask is the command's job. The asking itself goes through
 `lib/prompt.sh` (`ask_confirm`, `ask_text`, `ask_choice`). Never call `read`
-or `whiptail` directly in a command.
+directly in a command.
 
 - Ask once, after validation and before the first change. Skip the prompt
   when `-y` or `--dry-run` is given.

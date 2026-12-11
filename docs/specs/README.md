@@ -14,7 +14,7 @@ spec into shippable steps and fill in the details it leaves open.
 | 4b | `feature/service` | [04b-service.md](04b-service.md) | 4a |
 | 4c | `fix/stale-mount` | [04c-stale-mount.md](04c-stale-mount.md) | 5 |
 | 5 | `feature/install` | [05-install.md](05-install.md) | 4b |
-| 6 | `feature/whiptail` | [06-whiptail.md](06-whiptail.md) | 2 (merged after 5) |
+| 6 | ~~`feature/whiptail`~~ dropped (D37); `chore/drop-whiptail` | [06-whiptail.md](06-whiptail.md) | 5 |
 
 ## Rules for every branch
 
@@ -93,3 +93,4 @@ that introduces them. Confirmed ones are marked.
 | D34 | **Confirmed.** `mount` (including `--foreground`, the service's `ExecStart`) and `service enable` clear a stale LOCAL themselves (`-u`, then `-uz`), so a service whose rclone crashed recovers on restart. A lazy unmount is used only for stale mounts. | 04c |
 | D35 | **Confirmed.** `unmount` clears a stale LOCAL, `list` shows `stale`, `check` warns, and `sync`/`remove` refuse it like any mount. | 04c |
 | D36 | **Confirmed.** Ctrl+C on `mount --foreground` while LOCAL is busy can leave a stale mount; rclonex cannot prevent it after `exec`, so it is documented and the next `mount` or `unmount` recovers. | 04c |
+| D37 | **Confirmed.** Step 6 is dropped: no whiptail backend. Most of rclonex's prompts confirm or correct something printed just before (the `sync` plan, validation errors), and a dialog would hide that output. `prompt.sh` keeps only the `read` prompts (the former `__prompt-basic.sh` is merged into it), and `RCLONEX_PROMPT` is gone. | 06 |
