@@ -11,8 +11,8 @@ mount. There is no new command: `add` and `edit` grow to cover it (D39).
 
 | File | Change |
 |---|---|
-| `lib/pairs.sh` | `MOUNT_VOL_NAME` key; `pair_defaults`; `pair_apply_changes`; `pair_global_file`; `pair_global_valid [file]` |
-| `lib/prompt.sh` | `ask_choice` keeps a preselected answer on Enter; new `ask_valid_text` |
+| `lib/pairs.sh` | `MOUNT_VOL_NAME` key; `pair_builtin_defaults`, `pair_defaults`; `pair_read_values`; `pair_apply_changes`; `pair_validate_input`, `pair_key_prompt`; `pair_global_file`, `pair_global_template`, `pair_global_valid [file]` |
+| `lib/prompt.sh` | `ask_choice` keeps a preselected answer on Enter; new `ask_valid_text`; every prompt reads with readline |
 | `lib/rclone.sh` | `--volname`/`--devname` in the mount arguments |
 | `cmd/add.sh` | mount flags and the optional mount-settings prompts |
 | `cmd/edit.sh` | interactive by default, `-e`/`--editor`, `--set`, `--global` |
@@ -33,16 +33,17 @@ rclone keeps its own defaults (the device name is `remote:path`).
   folder name in `LOCAL` (for example `LOCAL=/media/OneDrive`).
 - It is not a global default: one name for every mount would make them all
   look the same. `rclonex.conf` rejects it as an unknown key.
-- Validation: not empty when present; the shared control-character check
-  applies. Spaces are allowed (the mount table escapes them, and
+- Validation: any name; the shared control-character check applies, and an
+  empty value means unset like every other key. Spaces are allowed (the mount table escapes them, and
   `lib/fuse.sh` matches mount points only, never the device name).
 - `PAIR_KEYS` order: after `FILTER_FROM`, before the `MOUNT_CACHE_*` keys.
 
 ## `lib/pairs.sh`
 
-### `pair_defaults <values_name> <sources_name>`
+### `pair_builtin_defaults <values_name>` and `pair_defaults <values_name> <sources_name>`
 
-Fills two associative arrays with the value each pair key falls back to when
+`pair_builtin_defaults` fills the built-in value of every key. `pair_defaults`
+fills two associative arrays with the value each pair key falls back to when
 a pair file leaves it unset: the built-in default, overridden by
 `rclonex.conf`. `sources` holds `built-in` or the `rclonex.conf` path for
 each key. Interactive `edit` uses it to show what clearing a value means.
@@ -71,8 +72,9 @@ Other rules:
 - Values are quoted the same way as `pair_write` (`"..."`, or `'...'` when the
   value holds `"`; a value holding both is an error).
 - `keys` is `PAIR_KEYS` or `PAIR_GLOBAL_KEYS`; an unknown key is an error.
-- When `src` does not exist (a missing `rclonex.conf`), `dest` starts with
-  the `# rclonex global defaults` header line.
+- `src` must exist. For a missing `rclonex.conf`, `edit --global` writes
+  `pair_global_template` to a temporary base file and applies the changes to
+  that.
 - Values are quoted the same way as `pair_write` (`"..."`, or `'...'` when the
   value holds `"`; a value holding both is an error).
 - `keys` is `PAIR_KEYS` or `PAIR_GLOBAL_KEYS`; an unknown key is an error.
@@ -88,16 +90,36 @@ into place, as it already does for the editor copy (D2).
   path that is built inline today.
 - `pair_global_valid [file]` validates `file` (default: `pair_global_file`),
   so `edit --global` can check its temporary copy.
+- `pair_global_template` prints the commented content a new `rclonex.conf`
+  starts from: every global key commented out with its built-in default.
+
+### Input helpers shared by `add` and `edit`
+
+- `pair_read_values <file> <values_name> <keys_name>` parses a file as
+  written (no defaults, no expansion).
+- `pair_validate_input <key> <value>` checks a typed value: empty is valid
+  (unset) except for `REMOTE` and `LOCAL`, and path values are expanded
+  before `pair_validate_value`.
+- `pair_key_prompt <key> [fallback] [origin]` prints the question for a key,
+  such as `Cache max size (empty = 5G, rclonex.conf)`.
+
+The prompting itself stays in each command, because `prompt.sh` holds no
+pair logic and no other library may source it.
 
 ## `lib/prompt.sh`
 
 - `ask_choice` with a result variable that already holds one of the items
   marks it as `(current)` and returns it on Enter. Otherwise it behaves as
   today, so existing callers are unchanged.
-- `ask_valid_text <prompt> <initial> <validator> <result_name>` asks with
-  `ask_text` until the validator function accepts the answer. An empty answer
-  is passed to the validator too, so the caller decides whether empty is
-  allowed. `add`'s private `__ask_value` loop moves here.
+- `ask_valid_text <prompt> <initial> <result_name> <validator> [arg...]`
+  asks with `ask_text` until `validator arg... answer` accepts the answer,
+  for example `pair_validate_input MOUNT_CACHE_DIR`. An empty answer is
+  passed to the validator too, so the caller decides whether empty is
+  allowed. Every attempt starts from the initial text again. `add`'s private
+  `__ask_value` loop moves here.
+- `ask_confirm` and `ask_choice` read with `read -e` like `ask_text`.
+  Switching between plain `read` (canonical mode) and readline (raw mode)
+  loses typed-ahead or pasted input, so every prompt uses readline.
 
 ## `lib/rclone.sh`
 
@@ -167,7 +189,10 @@ initial text):
   sync mode removes the pair's `MOUNT_*` keys and lists them in the summary.
 - The guard from D15 still applies: choosing a sync mode for a pair that has
   a unit is refused on the spot, and the mode is asked again.
-- At the end it prints the changes (`KEY: old → new`, `KEY: old → (unset)`)
+- Ctrl-D cancels only on an empty line (readline); on a prefilled line it
+  deletes a character. Ctrl-C always works, and the EXIT trap removes the
+  temporary copy.
+- At the end it prints the changes (`KEY: old -> new`, `KEY: old -> (unset)`)
   and asks `Save? [Y/n]`. With no changes it logs `No changes` and exits 0.
   On no, nothing is written (exit 1, `Changes discarded`).
 - The file is written with `pair_apply_changes`, validated with
@@ -192,7 +217,11 @@ read, as everywhere else.
   the same call, is refused (exit 2): mount settings only apply to mount
   pairs (D13).
 - `--set SYNC_MODE=none` is the same as `--unset SYNC_MODE`. The D15 guard
-  applies.
+  applies (exit 1).
+- A value equal to the current one is no change, so its line keeps its
+  quoting. When nothing changes, `edit` logs `No changes` and exits 0.
+- A pair file that does not parse is refused (exit 1) with a hint to use
+  `-e`.
 - The result goes through the same apply, validate, move steps as the
   interactive mode. An invalid result changes nothing (exit 1, errors
   logged).

@@ -17,7 +17,7 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh`, no `exit`, results through namerefs |
 | `tests/AGENTS.md` | Test suite: runner, sandbox, mocks, asserts, one file per area, Ctrl+C handling |
 | `README.md` | User docs: install, quick start, config format, commands |
-| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D37) |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D46) |
 
 Status: new project. This file is the design spec until the code exists. Once a
 part is implemented the source is authoritative: update this file and
@@ -43,7 +43,7 @@ README.md                # user docs: install, quick start, config, commands
 cmd/main.sh              # __parse_args + explicit case dispatch
 cmd/help.sh
 cmd/list.sh              # pairs + mount/service state
-cmd/add.sh  remove.sh  edit.sh   # manage pairs.d (edit uses $VISUAL/$EDITOR)
+cmd/add.sh  remove.sh  edit.sh   # manage pairs.d and rclonex.conf (edit -e uses $VISUAL/$EDITOR)
 cmd/sync.sh              # push | pull | bisync
 cmd/mount.sh  unmount.sh # foreground/background mount of a pair
 cmd/service.sh           # enable | disable | status | restart <pair>
@@ -85,9 +85,9 @@ tests/fixtures/          # fixture test files for the runner's own tests
 | Command | Behavior |
 |---|---|
 | `list [--porcelain]` | Table of pair, remote, local, sync mode, mounted?, service enabled/active. `--porcelain` prints tab-separated rows to stdout with no colors. |
-| `add <pair> [-r R] [-l L] [-s M] [-f F]` | Writes `pairs.d/<pair>.conf` (`--remote`, `--local`, `--sync-mode push\|pull\|bisync\|none`, `--filter-from`). Prompts for missing values on a TTY, otherwise exits 2. Never overwrites an existing file. `MOUNT_*` keys are set with `edit`. |
+| `add <pair> [-r R] [-l L] [-s M] [-f F] [mount flags]` | Writes `pairs.d/<pair>.conf` (`--remote`, `--local`, `--sync-mode push\|pull\|bisync\|none`, `--filter-from`). Mount flags `--vol-name`, `--cache-mode`, `--cache-dir`, `--cache-max-size`, `--cache-max-age` set the `MOUNT_*` keys; they are refused with a sync mode and make a mount pair without `-s` (D40). Prompts for missing values on a TTY, otherwise exits 2; a mount pair added on a TTY without mount flags gets an optional "Customize mount settings?" round, where an empty answer leaves the key unset (D41). Never overwrites an existing file. |
 | `remove <pair>` | Deletes the pair file. Refuses while the pair is mounted or has a unit (tell the user to run `service disable` first). Asks for confirmation unless `-y`. |
-| `edit <pair>` | Opens `$VISUAL`, then `$EDITOR`, then `nano`, then `vi` on a temporary copy, and replaces the pair file only when the copy validates (otherwise offers to edit again or discards the change). Warns that an active service needs `service restart`, and refuses to add `SYNC_MODE` to a pair that has a unit. |
+| `edit <pair>\|--global [-e \| --set K=V... --unset K...]` | Interactive by default (D42): asks for every key with the current value prefilled (Enter keeps, clearing unsets), mount keys only for mount pairs (a sync mode removes them), shows the changes, and asks before saving. `--set KEY=VALUE`/`--unset KEY` change keys without a TTY (`--set KEY=` also unsets). `-e` opens `$VISUAL`, then `$EDITOR`, then `nano`, then `vi` on a temporary copy. Changes are applied line by line to a temp copy (comments kept, D43), which replaces the file only when it validates. `--global` edits `rclonex.conf` the same ways, starting a missing file from a commented template (D44). Warns that an active service needs `service restart` (`--global` lists every active one, D45), and refuses to add `SYNC_MODE` to a pair that has a unit. |
 | `sync <pair>... [--dry-run] [--resync] [-y]` | Checks that each remote exists and is reachable first (a failure fails only that pair). `--resync` on a pair that is not `bisync` exits 2. After a failed `bisync` without `--resync` it prints a hint, never adds the flag. `push` = `rclone sync LOCAL REMOTE`, `pull` = `rclone sync REMOTE LOCAL`, `bisync` = `rclone bisync LOCAL REMOTE`. `push`/`pull` delete files on the destination, so they show the direction and ask for confirmation unless `-y` or `--dry-run`. `--resync` is passed only when the user gives it, never added automatically. |
 | `mount <pair> [--foreground]` | Mount pairs only. Creates a missing LOCAL and refuses a non-empty one. Without `--foreground`, uses rclone `--daemon`. Refuses while the pair's service is active or LOCAL is already a mount point. With `--foreground`, finishes with `exec rclone mount ...` so the process keeps its PID (required for `Type=notify`). |
 | `unmount <pair>` | `fusermount3 -u` (falls back to `fusermount -u`) on LOCAL. Refuses if the pair's service owns the mount (points to `service disable`/`restart`). Clears a stale mount (below). |
@@ -125,6 +125,7 @@ ${XDG_CONFIG_HOME:-$HOME/.config}/rclonex/
   | `LOCAL` | yes | Absolute local directory (sync side or mount point). Not `/` and not `$HOME` itself, because a `pull` there would delete user data. |
   | `SYNC_MODE` | for `sync` | `push`, `pull`, or `bisync`; no default. Also decides the pair kind (below). |
   | `FILTER_FROM` | no | Path passed as `--filter-from` to sync and mount |
+  | `MOUNT_VOL_NAME` | no | Passed as `--volname` and `--devname` (D38); only `--devname` works on Linux. Pair-only, not a global default. |
   | `MOUNT_CACHE_MODE` | no | `off`, `minimal`, `writes`, or `full` (default `writes`) |
   | `MOUNT_CACHE_DIR` | no | Default `$HOME/.cache/rclone` |
   | `MOUNT_CACHE_MAX_SIZE` | no | Default `1G` (rclone size syntax) |
@@ -135,8 +136,9 @@ ${XDG_CONFIG_HOME:-$HOME/.config}/rclonex/
   mount point; `mount` and `service enable` refuse sync pairs. To keep an
   offline copy and a mount of the same remote, use two pairs with different
   `LOCAL` directories. `MOUNT_*` keys only apply to mount pairs.
-- `rclonex.conf` accepts only the `MOUNT_*` keys and `FILTER_FROM` as
-  defaults. A pair's own value always wins.
+- `rclonex.conf` accepts only the `MOUNT_CACHE_*` keys and `FILTER_FROM` as
+  defaults. A pair's own value always wins. `MOUNT_*` keys left in a sync
+  pair's file are ignored, not errors (D46).
 - There is no free-form extra-flags key in v1, because splitting a flag string
   safely in Bash is error-prone. Add explicit keys instead.
 
@@ -232,8 +234,10 @@ Options: `[--dir DIR] [--branch B] [--bin-dir DIR] [--force] [--uninstall]`.
   is colored.
 - Colors respect `NO_COLOR` and `FORCE_COLOR`: stderr's TTY decides colors for
   logs, stdout's TTY decides them for tables.
-- Prompts go through `lib/prompt.sh` (`ask_text`, `ask_confirm`,
-  `ask_choice`), plain `read` prompts on stderr that never write to stdout.
+- Prompts go through `lib/prompt.sh` (`ask_text`, `ask_valid_text`,
+  `ask_confirm`, `ask_choice`), `read -e` (readline) prompts on stderr that
+  never write to stdout. Every prompt uses readline, because switching
+  between plain `read` and readline loses typed-ahead or pasted input.
   There is no dialog (whiptail) backend (D37): a dialog would hide the output
   a prompt refers to, such as the `sync` plan. See `lib/AGENTS.md`.
 
