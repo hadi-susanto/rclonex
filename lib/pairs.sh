@@ -291,6 +291,33 @@ pair_read_values() {
 }
 
 ##
+# pair_builtin_defaults <values_name>
+#
+# Fills the built-in value of every pair key, without rclonex.conf.
+#
+# Parameters:
+#   values_name    Name of the associative array that receives the values
+#                  (empty for keys without a default).
+#
+# shellcheck disable=SC2034 # builtin_values_ref writes to the caller's array
+pair_builtin_defaults() {
+    local values_name="$1"
+    local -n builtin_values_ref="$values_name"
+    local builtin_key
+
+    builtin_values_ref=()
+
+    for builtin_key in "${PAIR_KEYS[@]}"; do
+        builtin_values_ref["$builtin_key"]=""
+    done
+
+    builtin_values_ref[MOUNT_CACHE_MODE]="writes"
+    builtin_values_ref[MOUNT_CACHE_DIR]="$HOME/.cache/rclone"
+    builtin_values_ref[MOUNT_CACHE_MAX_SIZE]="1G"
+    builtin_values_ref[MOUNT_CACHE_MAX_AGE]="720h"
+}
+
+##
 # pair_defaults <values_name> <sources_name>
 #
 # Fills the value every pair key falls back to when a pair file leaves it
@@ -316,18 +343,12 @@ pair_defaults() {
     local defaults_file
     local defaults_key
 
-    defaults_values_ref=()
+    pair_builtin_defaults "$values_name"
     defaults_sources_ref=()
 
     for defaults_key in "${PAIR_KEYS[@]}"; do
-        defaults_values_ref["$defaults_key"]=""
         defaults_sources_ref["$defaults_key"]="built-in"
     done
-
-    defaults_values_ref[MOUNT_CACHE_MODE]="writes"
-    defaults_values_ref[MOUNT_CACHE_DIR]="$HOME/.cache/rclone"
-    defaults_values_ref[MOUNT_CACHE_MAX_SIZE]="1G"
-    defaults_values_ref[MOUNT_CACHE_MAX_AGE]="720h"
 
     defaults_file="$(pair_global_file)"
 
@@ -403,6 +424,125 @@ pair_expand_path() {
     esac
 
     printf '%s\n' "$value"
+}
+
+##
+# pair_validate_input <key> <value>
+#
+# Validates a value as the user types it (an option, a prompt answer, or
+# --set): an empty value means "unset" and is valid except for the required
+# REMOTE and LOCAL; path values are expanded before they are checked. Logs
+# the reason when the value is invalid.
+#
+# Parameters:
+#   key      Pair key.
+#   value    Value as typed.
+#
+# Returns:
+#   1 when the value is invalid or a required value is empty.
+#
+pair_validate_input() {
+    local key="$1"
+    local value="$2"
+
+    if [[ -z "$value" ]]; then
+        if [[ "$key" == "REMOTE" || "$key" == "LOCAL" ]]; then
+            log_error "$key is required"
+
+            return 1
+        fi
+
+        return 0
+    fi
+
+    if [[ " ${__PAIR_PATH_KEYS[*]} " == *" $key "* ]]; then
+        value="$(pair_expand_path "$value")"
+    fi
+
+    pair_validate_value "$key" "$value"
+}
+
+##
+# pair_key_prompt <key> [fallback] [origin]
+#
+# Builds the question for one key, saying what an empty answer falls back to.
+#
+# Parameters:
+#   key         Pair key.
+#   fallback    Value used when the key is unset (from pair_defaults).
+#   origin      Where the fallback comes from: "built-in" or a file path.
+#
+# Output:
+#   Prints the question, for example
+#   "Cache directory (empty = /home/u/.cache/rclone, built-in)".
+#
+pair_key_prompt() {
+    local key="$1"
+    local fallback="${2:-}"
+    local origin="${3:-built-in}"
+    local label
+    local empty="empty"
+
+    if [[ "$origin" != "built-in" ]]; then
+        origin="${origin##*/}"
+    fi
+
+    case "$key" in
+        REMOTE)
+            printf '%s\n' "Remote (name:path, e.g. onedrive:Documents)"
+
+            return 0
+            ;;
+
+        LOCAL)
+            printf '%s\n' "Local directory (absolute, ~/ allowed)"
+
+            return 0
+            ;;
+
+        SYNC_MODE)
+            printf '%s\n' "Sync mode (used by 'rclonex sync'; none = mount pair)"
+
+            return 0
+            ;;
+
+        FILTER_FROM)
+            label="Filter file (--filter-from)"
+            ;;
+
+        MOUNT_VOL_NAME)
+            label="Volume name"
+            ;;
+
+        MOUNT_CACHE_MODE)
+            label="Cache mode"
+            empty="default"
+            ;;
+
+        MOUNT_CACHE_DIR)
+            label="Cache directory"
+            ;;
+
+        MOUNT_CACHE_MAX_SIZE)
+            label="Cache max size"
+            ;;
+
+        MOUNT_CACHE_MAX_AGE)
+            label="Cache max age"
+            ;;
+
+        *)
+            label="$key"
+            ;;
+    esac
+
+    if [[ -n "$fallback" ]]; then
+        printf '%s (%s = %s, %s)\n' "$label" "$empty" "$fallback" "$origin"
+    elif [[ "$key" == "MOUNT_VOL_NAME" ]]; then
+        printf '%s (empty = rclone default, remote:path)\n' "$label"
+    else
+        printf '%s (%s = none)\n' "$label" "$empty"
+    fi
 }
 
 ##

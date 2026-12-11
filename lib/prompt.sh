@@ -76,7 +76,7 @@ ask_confirm() {
     fi
 
     while true; do
-        if ! IFS= read -r -p "$prompt $hint " ask_answer; then
+        if ! IFS= read -r -e -p "$prompt $hint " ask_answer; then
             printf '\n' >&2
 
             return 1
@@ -157,7 +157,7 @@ ask_choice() {
     fi
 
     while true; do
-        if ! IFS= read -r -p "$ask_hint" ask_answer; then
+        if ! IFS= read -r -e -p "$ask_hint" ask_answer; then
             printf '\n' >&2
 
             return 1
@@ -178,18 +178,19 @@ ask_choice() {
 }
 
 ##
-# ask_valid_text <prompt> <initial> <validator> <result_name>
+# ask_valid_text <prompt> <initial> <result_name> <validator> [arg...]
 #
 # Asks with ask_text until the validator accepts the answer. The validator is
-# the name of a function called with the answer (empty answers included, so
-# it decides whether empty is allowed); it logs why it rejects one. Each new
-# attempt starts from the rejected answer.
+# a function called as `validator arg... answer` (empty answers included, so
+# it decides whether empty is allowed); it logs why it rejects one. Every
+# attempt starts from the initial text again.
 #
 # Parameters:
 #   prompt         Question shown to the user.
 #   initial        Initial text of the answer (may be empty).
-#   validator      Function name: returns 0 to accept an answer.
 #   result_name    Name of the variable that receives the accepted answer.
+#   validator      Function name: returns 0 to accept an answer.
+#   arg            Arguments passed to the validator before the answer.
 #
 # Returns:
 #   1 when the user cancels (Ctrl-D); the result is left unchanged.
@@ -199,15 +200,18 @@ ask_choice() {
 ask_valid_text() {
     local prompt="$1"
     local initial="$2"
-    local validator="$3"
-    local result_name="$4"
+    local result_name="$3"
+    local validator="$4"
+    shift 4
+
     local -n valid_result_ref="$result_name"
-    local valid_answer="$initial"
+    local valid_answer
 
     while true; do
-        ask_text "$prompt" "$valid_answer" valid_answer || return $?
+        valid_answer=""
+        ask_text "$prompt" "$initial" valid_answer || return $?
 
-        if "$validator" "$valid_answer"; then
+        if "$validator" "$@" "$valid_answer"; then
             valid_result_ref="$valid_answer"
 
             return 0

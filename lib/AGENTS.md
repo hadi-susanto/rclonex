@@ -146,7 +146,7 @@ dialog hides what the user is asked to confirm.
 | Function | Behavior |
 |---|---|
 | `ask_text <prompt> <default> <result_name>` | `read -r -e -i`, pre-filled with the default |
-| `ask_valid_text <prompt> <initial> <validator> <result_name>` | `ask_text` until the caller's validator function accepts the answer; a retry starts from the rejected answer |
+| `ask_valid_text <prompt> <initial> <result_name> <validator> [arg...]` | `ask_text` until `validator arg... answer` accepts the answer; every attempt starts from the initial text |
 | `ask_confirm <prompt> [default]` (`default` is `1` or `0`, default `0`) | `[y/N]` or `[Y/n]`, re-asks on invalid input |
 | `ask_choice <prompt> <result_name> <item>...` | Numbered list, re-asks on invalid input; an item equal to the result variable's value is marked `(current)` and kept on Enter |
 

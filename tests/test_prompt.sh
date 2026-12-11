@@ -149,23 +149,34 @@ test_choice_without_current_item_still_requires_a_number() {
 
 test_valid_text_asks_until_the_validator_accepts() {
     __make_driver
-    # Accepts only answers ending in "ok", so the empty answer is rejected.
+    # Accepts only answers ending in its first argument ("ok"), so the empty
+    # answer is rejected.
     # shellcheck disable=SC2016 # expanded by the driver
-    sed -i '1a __ends_ok() { [[ "$1" == *ok ]] || { echo "rejected:$1" >&2; return 1; }; }' "$SANDBOX/drive.sh"
+    sed -i '1a __ends_with() { [[ "$2" == *"$1" ]] || { echo "rejected:$2" >&2; return 1; }; }' "$SANDBOX/drive.sh"
 
-    # A retry starts from the rejected answer, so "ok" is appended to "bad".
-    run_tty $'\nbad\nok\n' bash "$SANDBOX/drive.sh" ask_valid_text "Value" "" __ends_ok result
+    run_tty $'\nbad\nok\n' bash "$SANDBOX/drive.sh" ask_valid_text "Value" "" result __ends_with ok
 
     assert_contains "$RUN_STDOUT" "rejected:"
     assert_contains "$RUN_STDOUT" "rejected:bad"
-    assert_contains "$RUN_STDOUT" "status=0 result=badok"
+    assert_contains "$RUN_STDOUT" "status=0 result=ok"
     __assert_stdout_unused
+}
+
+test_valid_text_retries_start_from_the_initial_text() {
+    __make_driver
+    # shellcheck disable=SC2016 # expanded by the driver
+    sed -i '1a __ends_with() { [[ "$2" == *"$1" ]] || { echo "rejected:$2" >&2; return 1; }; }' "$SANDBOX/drive.sh"
+
+    run_tty $'x\nok\n' bash "$SANDBOX/drive.sh" ask_valid_text "Value" "pre-" result __ends_with ok
+
+    assert_contains "$RUN_STDOUT" "rejected:pre-x"
+    assert_contains "$RUN_STDOUT" "status=0 result=pre-ok"
 }
 
 test_valid_text_ctrl_d_cancels() {
     __make_driver
     sed -i '1a __never() { return 1; }' "$SANDBOX/drive.sh"
-    run_tty $'\n\004' bash "$SANDBOX/drive.sh" ask_valid_text "Value" "" __never result
+    run_tty $'\n\004' bash "$SANDBOX/drive.sh" ask_valid_text "Value" "" result __never
 
     assert_contains "$RUN_STDOUT" "status=1 result=unchanged"
 }
