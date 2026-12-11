@@ -71,7 +71,7 @@ Every test gets a fresh sandbox (`$SANDBOX`), created before it starts:
   `XDG_DATA_HOME`, `XDG_STATE_HOME`, and `XDG_RUNTIME_DIR` unset.
 - `RCLONEX_CONFIG_DIR=$HOME/.config/rclonex` and
   `RCLONEX_UNIT_DIR=$HOME/.config/systemd/user`.
-- `NO_COLOR`, `FORCE_COLOR`, `RCLONEX_PROMPT`, `RCLONEX_BIN_DIR`, `VISUAL`,
+- `NO_COLOR`, `FORCE_COLOR`, `RCLONEX_BIN_DIR`, `VISUAL`,
   `EDITOR`, and `RCLONEX_ROOT`/`RCLONEX_CMD`/`RCLONEX_LIB` unset.
 - `$SANDBOX/bin` first on `PATH`, linking `tests/mocks/mock` as `rclone`,
   `systemctl`, `fusermount3`, `fusermount`, `loginctl`, and `mountpoint`.

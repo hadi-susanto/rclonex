@@ -1,8 +1,7 @@
 # Library Development Guidelines
 
 This directory contains the reusable Bash libraries that rclonex command
-scripts source: `color.sh`, `log.sh`, `prompt.sh` (with its private backends
-`__prompt-basic.sh` and `__prompt-whiptail.sh`), `rclone.sh`, `pairs.sh`,
+scripts source: `color.sh`, `log.sh`, `prompt.sh`, `rclone.sh`, `pairs.sh`,
 `systemd.sh`, `fuse.sh`, and `table.sh`.
 
 The root `AGENTS.md` rules apply here too. This file adds the rules specific to
@@ -94,17 +93,6 @@ The guard variable must:
 
 Never use `exit` in a guard. A library always returns control to its caller.
 
-### Exception: Private Backends
-
-A library whose file name starts with `__` is a private backend, loaded only
-by the one public loader library that selects it. A private backend has no
-guard and no one-time environment checks, because its loader owns them. Only
-that loader may source it. It still has the shebang, must not enable strict
-mode, and documents its public functions.
-
-The only private backends are `__prompt-basic.sh` and `__prompt-whiptail.sh`,
-loaded by `prompt.sh` (see Prompt Library).
-
 ## Library Dependencies
 
 A library sources its dependencies after its guard, using `$RCLONEX_LIB`
@@ -139,7 +127,7 @@ Each library has one responsibility:
 |---|---|---|
 | `color.sh` | Color codes chosen from `NO_COLOR`, `FORCE_COLOR`, and the TTY of the given stream | Logging, output formatting |
 | `log.sh` | `log_info`, `log_warn`, `log_error`, `log_success` to stderr | Prompts, tables |
-| `prompt.sh` + backends | Choosing a backend and `ask_text`, `ask_confirm`, `ask_choice` | Deciding when to ask, validating answers, any rclone/pair/systemd logic |
+| `prompt.sh` | Console prompts: `ask_text`, `ask_confirm`, `ask_choice` | Deciding when to ask, validating answers, any rclone/pair/systemd logic |
 | `rclone.sh` | Finding rclone and its version, remote existence (`listremotes`), reachability checks, building rclone argument arrays | Pair file parsing, systemd |
 | `pairs.sh` | Config paths, pair ID rules, discovering `pairs.d`, parsing and validating pair files and `rclonex.conf`, merging defaults, writing new pair files | rclone calls, systemd |
 | `table.sh` | Rendering tab-separated rows as an aligned table with a bold header on stdout | Data gathering, logging |
@@ -151,25 +139,15 @@ table and the dependency order.
 
 ## Prompt Library
 
-`prompt.sh` is the public loader. It owns the guard, picks one backend when
-it's sourced, and sources exactly that backend. Both backends define the same
-functions with the same parameters and return codes, so commands never know
-which one is active.
+`prompt.sh` asks with plain `read` on the terminal. There is no dialog
+backend: whiptail was dropped (D37), because hiding earlier output behind a
+dialog hides what the user is asked to confirm.
 
-| Function | Basic backend | whiptail backend |
-|---|---|---|
-| `ask_text <prompt> <default> <result_name>` | `read -r -e -i` | `--inputbox` |
-| `ask_confirm <prompt> [default]` (`default` is `1` or `0`, default `0`) | `[y/N]` or `[Y/n]` with `read` | `--yesno` (`--defaultno` when the default is `0`) |
-| `ask_choice <prompt> <result_name> <item>...` | Numbered list, re-asks on invalid input | `--menu` |
-
-Backend selection, decided once when `prompt.sh` is sourced:
-
-1. `RCLONEX_PROMPT=basic` or `RCLONEX_PROMPT=whiptail` forces a backend. If
-   whiptail is forced but not installed, log a warning and use basic. Any
-   other value is a warning, and the automatic rule applies.
-2. Otherwise use whiptail when `command -v whiptail` succeeds, stdin and
-   stdout are TTYs, and `TERM` is set and not `dumb`.
-3. Otherwise use basic.
+| Function | Behavior |
+|---|---|
+| `ask_text <prompt> <default> <result_name>` | `read -r -e -i`, pre-filled with the default |
+| `ask_confirm <prompt> [default]` (`default` is `1` or `0`, default `0`) | `[y/N]` or `[Y/n]`, re-asks on invalid input |
+| `ask_choice <prompt> <result_name> <item>...` | Numbered list, re-asks on invalid input |
 
 Rules:
 
@@ -179,27 +157,21 @@ Rules:
   scripts. (This differs from SysKit, whose `prompt.sh` fails to load without
   a terminal.)
 - **Return codes:** `ask_text`/`ask_choice` return 0 with the answer in the
-  nameref and 1 when the user cancels (whiptail Esc or Cancel, Ctrl-D in
-  basic). `ask_confirm` returns 0 for yes and 1 for no or cancel. Every
-  function logs an error and returns 2 when stdin is not a TTY.
-- **Never write to stdout.** The basic backend writes prompt text to stderr.
-  whiptail draws on stdout and returns the answer on stderr, so the backend
-  swaps the streams inside the function (`3>&1 1>&2 2>&3`) to capture the
-  answer.
+  nameref and 1 when the user cancels (Ctrl-D). `ask_confirm` returns 0 for
+  yes and 1 for no or cancel. Every function logs an error and returns 2
+  when stdin is not a TTY.
+- **Never write to stdout.** Prompt text goes to stderr.
 - **Answers come back only through the nameref**, never as printed text. The
   result variable is left unchanged on cancel.
 - **No validation inside prompts.** The command checks the answer (pair ID,
   remote, path) and asks again when it's invalid.
-- **Keep the user's whiptail colors:** no custom theme, and `NEWT_COLORS` is
-  respected. Size dialogs from the terminal (`tput lines`/`tput cols`), with a
-  fixed fallback.
 
 ## Behavior Rules
 
 - **Never `source` or `eval` a configuration file.** `pairs.sh` reads it line
   by line as data and checks each key against an allowlist.
-- **Only the prompt library reads user input.** `prompt.sh` and its backends
-  are the only code that reads from the user. Deciding when to ask belongs to
+- **Only the prompt library reads user input.** `prompt.sh` is the only code
+  that reads from the user. Deciding when to ask belongs to
   command scripts, and no other library prompts.
 - **No `exit`.** Return a status to the caller.
 - **Use stdout only for documented output.** Logs go to stderr. A function

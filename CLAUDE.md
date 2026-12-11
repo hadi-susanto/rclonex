@@ -14,10 +14,10 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 |---|---|
 | `AGENTS.md` | Global Bash rules: strict mode, `main()` structure, guard clauses, blank line before `return`/`exit`, function docs, `1`/`0` booleans, safety, validation |
 | `cmd/AGENTS.md` | `rclonex` router and `cmd/*.sh`: `__parse_args` → help → `__validate_options` → `main`, `CMD` sub-actions, `exec bash` routing, confirmation, exit codes 0/1/2 |
-| `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh` and its backends, no `exit`, results through namerefs |
+| `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh`, no `exit`, results through namerefs |
 | `tests/AGENTS.md` | Test suite: runner, sandbox, mocks, asserts, one file per area, Ctrl+C handling |
 | `README.md` | User docs: install, quick start, config format, commands |
-| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D36) |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D37) |
 
 Status: new project. This file is the design spec until the code exists. Once a
 part is implemented the source is authoritative: update this file and
@@ -49,9 +49,7 @@ cmd/mount.sh  unmount.sh # foreground/background mount of a pair
 cmd/service.sh           # enable | disable | status | restart <pair>
 cmd/check.sh             # doctor: rclone, fuse, remotes, linger, stale units
 lib/log.sh  lib/color.sh
-lib/prompt.sh            # prompt loader: picks one backend below
-lib/__prompt-basic.sh    # plain console prompts (read)
-lib/__prompt-whiptail.sh # whiptail dialogs
+lib/prompt.sh            # console prompts (read): ask_text, ask_confirm, ask_choice
 lib/rclone.sh            # detection, version, remote existence/reachability
 lib/pairs.sh             # discover/parse/validate pairs.d and rclonex.conf
 lib/systemd.sh           # unit write/remove/state, daemon-reload
@@ -235,10 +233,9 @@ Options: `[--dir DIR] [--branch B] [--bin-dir DIR] [--force] [--uninstall]`.
 - Colors respect `NO_COLOR` and `FORCE_COLOR`: stderr's TTY decides colors for
   logs, stdout's TTY decides them for tables.
 - Prompts go through `lib/prompt.sh` (`ask_text`, `ask_confirm`,
-  `ask_choice`) and never write to stdout. whiptail is used when it is
-  installed, stdin and stdout are TTYs, and `TERM` is usable. Otherwise the
-  basic backend is used. `RCLONEX_PROMPT=basic|whiptail` forces one. See
-  `lib/AGENTS.md`.
+  `ask_choice`), plain `read` prompts on stderr that never write to stdout.
+  There is no dialog (whiptail) backend (D37): a dialog would hide the output
+  a prompt refers to, such as the `sync` plan. See `lib/AGENTS.md`.
 
 ## Validation
 
@@ -258,9 +255,10 @@ Follow the checklist in `AGENTS.md`. In addition:
 The detailed per-branch plan is in `docs/specs/`.
 
 1. `lib/color.sh`, `lib/log.sh`, `rclonex`, `cmd/main.sh`, `cmd/help.sh`
-2. `lib/pairs.sh` (parser and validation), `lib/prompt.sh` with
-   `__prompt-basic.sh`, then `list`, `add`, `edit`
+2. `lib/pairs.sh` (parser and validation), `lib/prompt.sh`, then `list`,
+   `add`, `edit`
 3. `lib/rclone.sh`, then `check` and `sync`
 4. `mount`, `unmount`, then `lib/systemd.sh`, `service`, and `remove`
 5. `install.sh`, `README.md`
-6. `lib/__prompt-whiptail.sh` (no command changes needed)
+
+A whiptail prompt backend (once step 6) was dropped (D37).
