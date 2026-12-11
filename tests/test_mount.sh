@@ -207,6 +207,42 @@ test_another_units_cgroup_does_not_count() {
     assert_contains "$RUN_STDERR" "mounted by its service"
 }
 
+test_stale_local_is_cleared_then_mounted() {
+    __pair photos
+    mock_stale_mount "$SANDBOX/photos"
+    mock_then rclone.mount mountpoint 0
+
+    rclonex_run mount photos
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "Cleared a stale mount at $SANDBOX/photos"
+    assert_eq "fusermount3 -u $SANDBOX/photos" "$(mock_calls fusermount3)"
+    assert_contains "$(mock_calls rclone)" "rclone $(__mount_args photos) --daemon"
+}
+
+test_stale_local_is_cleared_before_a_foreground_mount() {
+    __pair photos
+    mock_stale_mount "$SANDBOX/photos"
+
+    rclonex_run mount photos --foreground
+
+    assert_status 0
+    assert_eq "fusermount3 -u $SANDBOX/photos" "$(mock_calls fusermount3)"
+    assert_contains "$(mock_calls rclone)" "rclone $(__mount_args photos)"
+}
+
+test_failed_stale_clear_never_mounts() {
+    __pair photos
+    mock_stale_mount "$SANDBOX/photos"
+    mock_reply fusermount3 1 "" "Device or resource busy"
+
+    rclonex_run mount photos
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "Cannot clear the stale mount"
+    assert_not_contains "$(mock_calls rclone)" "rclone mount"
+}
+
 main() {
     harness_main
 }

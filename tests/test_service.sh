@@ -372,6 +372,18 @@ test_help_forms() {
     assert_contains "$RUN_STDOUT" "Usage: rclonex service enable|disable|restart <pair>"
 }
 
+test_enable_clears_a_stale_local() {
+    __pair photos
+    __env
+    mock_stale_mount "$SANDBOX/photos"
+
+    rclonex_run service enable photos
+
+    assert_status 0
+    assert_eq "fusermount3 -u $SANDBOX/photos" "$(mock_calls fusermount3)"
+    assert_file "$(__unit photos)"
+}
+
 main() {
     harness_main
 }

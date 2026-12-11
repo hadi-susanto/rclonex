@@ -98,6 +98,17 @@ test_help_forms() {
     assert_contains "$RUN_STDOUT" "Usage: rclonex remove <pair> [-y]"
 }
 
+test_refused_while_stale() {
+    __pair photos
+    mock_stale_mount "$SANDBOX/photos"
+
+    rclonex_run remove photos -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "run 'rclonex unmount photos' first"
+    assert_file "$(__pair_file photos)"
+}
+
 main() {
     harness_main
 }

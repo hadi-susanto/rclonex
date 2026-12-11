@@ -76,6 +76,9 @@ Every test gets a fresh sandbox (`$SANDBOX`), created before it starts:
 - `$SANDBOX/bin` first on `PATH`, linking `tests/mocks/mock` as `rclone`,
   `systemctl`, `fusermount3`, `fusermount`, `loginctl`, and `mountpoint`.
   `mountpoint` answers 1 (not mounted) unless a test changes it.
+- `RCLONEX_MOUNTINFO_FILE=$SANDBOX/mountinfo`, an empty mount table, so a
+  real stale mount never leaks in. `mock_stale_mount <dir>` adds a line that
+  makes `dir` look stale (listed, while `mountpoint` fails).
 - The working directory is `$SANDBOX`, and stdin is `/dev/null`.
 
 **Never** reach the real tools, config, units, or remotes. If a test needs an
