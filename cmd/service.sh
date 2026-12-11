@@ -182,6 +182,7 @@ __enable() {
     local active=0
     local changed=0
     local status=0
+    local state=""
 
     pair_load "$pair" config || return 1
 
@@ -211,7 +212,14 @@ __enable() {
         active=1
     fi
 
-    if fuse_is_mounted "${config[LOCAL]}"; then
+    fuse_mount_state "${config[LOCAL]}" state
+
+    if [[ "$state" == "stale" ]]; then
+        fuse_clear_stale "${config[LOCAL]}" || return 1
+        state="none"
+    fi
+
+    if [[ "$state" == "mounted" ]]; then
         if (( ! active )); then
             log_error "[$pair] ${config[LOCAL]} is mounted manually; run 'rclonex unmount $pair' first"
 

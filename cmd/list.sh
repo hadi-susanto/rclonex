@@ -158,11 +158,12 @@ main() {
             continue
         fi
 
-        mounted="no"
+        fuse_mount_state "${config[LOCAL]}" mounted
 
-        if fuse_is_mounted "${config[LOCAL]}"; then
-            mounted="yes"
-        fi
+        case "$mounted" in
+            mounted) mounted="yes" ;;
+            none) mounted="no" ;;
+        esac
 
         __service_state "$pair" manager state
 

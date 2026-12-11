@@ -276,6 +276,7 @@ __check_pair() {
     local pair="$3"
     local offline="$4"
     local -A config=()
+    local mount_state=""
 
     if ! pair_load "$pair" config; then
         __report "$counts_name" FAIL "$pair: pair file is invalid (see errors above)"
@@ -285,7 +286,12 @@ __check_pair() {
 
     __report "$counts_name" OK "$pair: pair file"
     __check_remote "$counts_name" "$state_name" "$pair" "${config[REMOTE]}" "$offline"
-    __check_local "$counts_name" "$pair" "${config[LOCAL]}"
+    fuse_mount_state "${config[LOCAL]}" mount_state
+
+    # A stale LOCAL cannot be stat'ed; its WARN line below says why.
+    if [[ "$mount_state" != "stale" ]]; then
+        __check_local "$counts_name" "$pair" "${config[LOCAL]}"
+    fi
 
     if [[ -n "${config[FILTER_FROM]}" ]]; then
         if [[ -f "${config[FILTER_FROM]}" && -r "${config[FILTER_FROM]}" ]]; then
@@ -301,8 +307,10 @@ __check_pair() {
         __check_sync_pair_keys "$counts_name" "$pair"
     fi
 
-    if fuse_is_mounted "${config[LOCAL]}"; then
+    if [[ "$mount_state" == "mounted" ]]; then
         __report "$counts_name" INFO "$pair: mounted at ${config[LOCAL]}"
+    elif [[ "$mount_state" == "stale" ]]; then
+        __report "$counts_name" WARN "$pair: stale mount at ${config[LOCAL]} (rclone is no longer running; run 'rclonex unmount $pair')"
     fi
 }
 

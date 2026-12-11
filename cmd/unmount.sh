@@ -82,6 +82,7 @@ main() {
     local -a args=()
     local -A config=()
     local pair
+    local state=""
 
     __parse_args options args "$@" || return $?
 
@@ -100,8 +101,17 @@ main() {
         return 1
     fi
 
-    if ! fuse_is_mounted "${config[LOCAL]}"; then
+    fuse_mount_state "${config[LOCAL]}" state
+
+    if [[ "$state" == "none" ]]; then
         log_info "[$pair] not mounted"
+
+        return 0
+    fi
+
+    if [[ "$state" == "stale" ]]; then
+        fuse_clear_stale "${config[LOCAL]}" || return 1
+        log_success "[$pair] cleared a stale mount at ${config[LOCAL]}"
 
         return 0
     fi

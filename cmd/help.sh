@@ -119,7 +119,7 @@ Pairs whose file is invalid are skipped with a warning.
 Options:
   --porcelain   Tab-separated rows without a header or colors, for scripts.
                 Columns: pair, remote, local, sync mode (empty when unset),
-                mounted (yes/no), service enabled and active ("-" without
+                mounted (yes, no, or stale), service enabled and active ("-" without
                 a service, "?" when systemd cannot be reached).
                 New columns are only ever appended.
 
@@ -191,7 +191,12 @@ MOUNT_* settings (defaults from rclonex.conf). Only mount pairs, which have
 no SYNC_MODE, can be mounted; sync pairs and mount pairs never share LOCAL.
 
 LOCAL is created when missing and must be empty. A LOCAL that is already a
-mount point is refused.
+mount point is refused. A stale mount left at LOCAL (its rclone is gone, so
+access fails with "Transport endpoint is not connected") is cleared first.
+
+With --foreground, Ctrl+C while something still uses LOCAL (a shell cd'd
+into it, an open file) makes rclone's unmount fail and leaves such a stale
+mount; the next 'rclonex mount' or 'rclonex unmount' clears it.
 
 Options:
   --foreground  Stay in the foreground (rclone replaces this process);
@@ -209,7 +214,8 @@ Usage: rclonex unmount <pair>
 
 Unmounts the pair's LOCAL with fusermount3 -u (or fusermount -u). Does
 nothing when it is not mounted. Fails while files are still open in LOCAL;
-there is no lazy unmount.
+a live mount is never unmounted lazily. A stale mount (rclone is gone) is
+cleared with -u, then -uz when it is still busy.
 
 Examples:
   rclonex unmount photos

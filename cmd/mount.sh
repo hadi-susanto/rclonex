@@ -134,6 +134,7 @@ main() {
     local -A config=()
     local -a rclone_args=()
     local pair
+    local state=""
 
     __parse_args options args "$@" || return $?
 
@@ -154,10 +155,18 @@ main() {
         return 1
     fi
 
-    if fuse_is_mounted "${config[LOCAL]}"; then
+    fuse_mount_state "${config[LOCAL]}" state
+
+    if [[ "$state" == "mounted" ]]; then
         log_error "[$pair] LOCAL ${config[LOCAL]} is already a mount point"
 
         return 1
+    fi
+
+    # A stale mount (for example after Ctrl+C on a busy mount) would make
+    # every later mount fail, including the service's restarts (D34).
+    if [[ "$state" == "stale" ]]; then
+        fuse_clear_stale "${config[LOCAL]}" || return 1
     fi
 
     fuse_prepare_mount_point "${config[LOCAL]}" || return 1
@@ -176,7 +185,9 @@ main() {
         return 1
     fi
 
-    if ! fuse_is_mounted "${config[LOCAL]}"; then
+    fuse_mount_state "${config[LOCAL]}" state
+
+    if [[ "$state" != "mounted" ]]; then
         log_error "[$pair] rclone returned but ${config[LOCAL]} is not mounted"
 
         return 1
