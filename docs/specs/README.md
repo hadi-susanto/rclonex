@@ -15,6 +15,7 @@ spec into shippable steps and fill in the details it leaves open.
 | 4c | `fix/stale-mount` | [04c-stale-mount.md](04c-stale-mount.md) | 5 |
 | 5 | `feature/install` | [05-install.md](05-install.md) | 4b |
 | 6 | ~~`feature/whiptail`~~ dropped (D37); `chore/drop-whiptail` | [06-whiptail.md](06-whiptail.md) | 5 |
+| 7 | `feature/mount-config` | [07-mount-config.md](07-mount-config.md) | 6 |
 
 ## Rules for every branch
 
@@ -94,3 +95,12 @@ that introduces them. Confirmed ones are marked.
 | D35 | **Confirmed.** `unmount` clears a stale LOCAL, `list` shows `stale`, `check` warns, and `sync`/`remove` refuse it like any mount. | 04c |
 | D36 | **Confirmed.** Ctrl+C on `mount --foreground` while LOCAL is busy can leave a stale mount; rclonex cannot prevent it after `exec`, so it is documented and the next `mount` or `unmount` recovers. | 04c |
 | D37 | **Confirmed.** Step 6 is dropped: no whiptail backend. Most of rclonex's prompts confirm or correct something printed just before (the `sync` plan, validation errors), and a dialog would hide that output. `prompt.sh` keeps only the `read` prompts (the former `__prompt-basic.sh` is merged into it), and `RCLONEX_PROMPT` is gone. | 06 |
+| D38 | **Confirmed.** `MOUNT_VOL_NAME` passes both `--volname` and `--devname`. On Linux only `--devname` has an effect (the mount table); file managers show the folder name. Pair-only, not a global default. | 07 |
+| D39 | **Confirmed.** No `configure` command: `add` and `edit` cover mount settings, and `edit --global` covers `rclonex.conf`. | 07 |
+| D40 | **Confirmed.** Mount flags and a sync mode are mutually exclusive on `add`: a mount flag is accepted only without `-s` or with `-s none`, and makes a mount pair; with `-s push\|pull\|bisync` it is a usage error. | 07 |
+| D41 | **Confirmed.** An empty value unsets a key, so it falls back to `rclonex.conf` or the built-in default. `add` leaves unanswered keys out of the file for the same reason. | 07 |
+| D42 | **Confirmed.** `edit` is interactive by default, `-e`/`--editor` opens the editor, and `--set KEY=VALUE` / `--unset KEY` are the scripted forms (`--set KEY=` with an empty value also unsets). | 07 |
+| D43 | **Confirmed.** Interactive `edit`, `--set`, and `--unset` change files line by line (`pair_apply_changes`): matching key lines are replaced or dropped, every other line is copied as is into a temp file, missing keys are appended, and the temp file replaces the original only after it validates. Comments and order survive. | 07 |
+| D44 | **Confirmed.** `edit --global` edits `rclonex.conf` with the same three modes. | 07 |
+| D45 | **Confirmed.** Saving `rclonex.conf` warns once, listing every pair whose service is active and telling the user to run `service restart`; it never restarts anything. | 07 |
+| D46 | **Confirmed.** `MOUNT_*` keys already present in a sync pair's file stay valid (ignored, as today), so existing files keep loading. Only new edits refuse them. | 07 |

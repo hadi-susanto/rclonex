@@ -1,0 +1,261 @@
+# 07 — `feature/mount-config`
+
+Makes mount settings and `rclonex.conf` editable without opening the files by
+hand, and adds a volume name for mounts.
+
+Before this step `MOUNT_*` keys could only be set with `rclonex edit` in an
+editor, `rclonex.conf` had no command at all, and there was no way to name a
+mount. There is no new command: `add` and `edit` grow to cover it (D39).
+
+## Files
+
+| File | Change |
+|---|---|
+| `lib/pairs.sh` | `MOUNT_VOL_NAME` key; `pair_defaults`; `pair_apply_changes`; `pair_global_file`; `pair_global_valid [file]` |
+| `lib/prompt.sh` | `ask_choice` keeps a preselected answer on Enter; new `ask_valid_text` |
+| `lib/rclone.sh` | `--volname`/`--devname` in the mount arguments |
+| `cmd/add.sh` | mount flags and the optional mount-settings prompts |
+| `cmd/edit.sh` | interactive by default, `-e`/`--editor`, `--set`, `--global` |
+| `cmd/help.sh`, `README.md`, `CLAUDE.md` | document the behavior |
+| `tests/test_pairs.sh`, `test_prompt.sh`, `test_rclone.sh`, `test_add.sh`, `test_edit.sh`, `test_mount.sh` | tests below |
+
+## `MOUNT_VOL_NAME` (D38)
+
+A pair-only key for mount pairs. When set, the mount gets
+`--volname <name> --devname <name>`. When unset, neither flag is passed and
+rclone keeps its own defaults (the device name is `remote:path`).
+
+- `--devname` is what shows on Linux: the mount table, `df`, and `findmnt`.
+- `--volname` only works on macOS and Windows. rclone accepts it on Linux and
+  ignores it.
+- Linux file managers (Nemo, Nautilus) label a FUSE mount by its folder name,
+  so neither flag changes that label. The README says so and points to the
+  folder name in `LOCAL` (for example `LOCAL=/media/OneDrive`).
+- It is not a global default: one name for every mount would make them all
+  look the same. `rclonex.conf` rejects it as an unknown key.
+- Validation: not empty when present; the shared control-character check
+  applies. Spaces are allowed (the mount table escapes them, and
+  `lib/fuse.sh` matches mount points only, never the device name).
+- `PAIR_KEYS` order: after `FILTER_FROM`, before the `MOUNT_CACHE_*` keys.
+
+## `lib/pairs.sh`
+
+### `pair_defaults <values_name> <sources_name>`
+
+Fills two associative arrays with the value each pair key falls back to when
+a pair file leaves it unset: the built-in default, overridden by
+`rclonex.conf`. `sources` holds `built-in` or the `rclonex.conf` path for
+each key. Interactive `edit` uses it to show what clearing a value means.
+`pair_load_file` uses the same function instead of its own literal defaults,
+so the two cannot drift.
+
+### `pair_apply_changes <src> <dest> <changes_name> <keys_name>`
+
+Writes `src` to `dest` with changes applied, for `edit` (interactive,
+`--set`, and `--unset`) on both pair files and `rclonex.conf` (D43).
+`changes` maps a key to its new value; an empty value removes the key.
+
+It reads `src` line by line and writes every line to `dest`, which is a
+temporary file next to the real one:
+
+1. A `KEY=...` line whose key is in `changes` is replaced by the new
+   `KEY="value"` line, or left out when the key is being removed. The key is
+   then marked as done.
+2. Every other line (comments, blank lines, keys that do not change) is
+   copied unchanged, in the same order.
+3. At the end, each key in `changes` that was not found and has a value is
+   appended as a new line.
+
+Other rules:
+
+- Values are quoted the same way as `pair_write` (`"..."`, or `'...'` when the
+  value holds `"`; a value holding both is an error).
+- `keys` is `PAIR_KEYS` or `PAIR_GLOBAL_KEYS`; an unknown key is an error.
+- When `src` does not exist (a missing `rclonex.conf`), `dest` starts with
+  the `# rclonex global defaults` header line.
+- Values are quoted the same way as `pair_write` (`"..."`, or `'...'` when the
+  value holds `"`; a value holding both is an error).
+- `keys` is `PAIR_KEYS` or `PAIR_GLOBAL_KEYS`; an unknown key is an error.
+- When `src` does not exist (a missing `rclonex.conf`) the result starts with
+  the `# rclonex global defaults` header line.
+
+It never touches the real file: `edit` validates `dest` and then moves it
+into place, as it already does for the editor copy (D2).
+
+### `rclonex.conf`
+
+- `pair_global_file` prints `$(pair_config_dir)/rclonex.conf`, replacing the
+  path that is built inline today.
+- `pair_global_valid [file]` validates `file` (default: `pair_global_file`),
+  so `edit --global` can check its temporary copy.
+
+## `lib/prompt.sh`
+
+- `ask_choice` with a result variable that already holds one of the items
+  marks it as `(current)` and returns it on Enter. Otherwise it behaves as
+  today, so existing callers are unchanged.
+- `ask_valid_text <prompt> <initial> <validator> <result_name>` asks with
+  `ask_text` until the validator function accepts the answer. An empty answer
+  is passed to the validator too, so the caller decides whether empty is
+  allowed. `add`'s private `__ask_value` loop moves here.
+
+## `lib/rclone.sh`
+
+The mount arguments become:
+
+```
+mount REMOTE LOCAL --vfs-cache-mode M --cache-dir D
+      --vfs-cache-max-size S --vfs-cache-max-age A
+      [--volname V --devname V] [--filter-from F]
+```
+
+## `add`
+
+```
+rclonex add <pair> [-r R] [-l L] [-s M] [-f F]
+                   [--vol-name N] [--cache-mode M] [--cache-dir D]
+                   [--cache-max-size S] [--cache-max-age A]
+```
+
+- The mount flags (long only) set `MOUNT_VOL_NAME` and `MOUNT_CACHE_*`, and
+  are validated like the other flags (exit 2).
+- Mount flags and a sync mode are mutually exclusive (D40). A mount flag is
+  accepted only without `-s` or with `-s none`, and the pair becomes a mount
+  pair, so the sync-mode prompt is skipped. A mount flag with
+  `-s push|pull|bisync` is a usage error (exit 2).
+- On a terminal, after the sync-mode prompt and only for a mount pair with no
+  mount flag given: `Customize mount settings? [y/N]`. On yes, it asks for
+  each mount key with an empty initial value and the fallback in the label,
+  for example `Cache mode (empty = writes, built-in)`. An empty answer leaves
+  the key out of the file, so a later `rclonex.conf` change still applies
+  (D41).
+- Without a terminal nothing is prompted, and the mount keys are simply the
+  ones given.
+
+## `edit`
+
+```
+rclonex edit <pair>                      # interactive (default)
+rclonex edit <pair> -e|--editor          # open the file in an editor
+rclonex edit <pair> [--set KEY=VALUE]... [--unset KEY]...   # scripted
+rclonex edit --global [-e | [--set KEY=VALUE]... [--unset KEY]...]
+```
+
+`-e` cannot be combined with `--set` or `--unset` (exit 2). Both may be
+repeated and mixed, and a key named twice (in either flag) is a usage error.
+`--global` takes no pair (exit 2).
+
+### Interactive (D42)
+
+Needs a terminal on stdin (exit 2 otherwise, pointing to `--set`/`--unset`). It asks
+for every key in order, with the pair file's own value typed in (readline
+initial text):
+
+| Key | Prompt | Empty |
+|---|---|---|
+| `REMOTE`, `LOCAL` | text, validated | not allowed, asks again |
+| `SYNC_MODE` | `ask_choice none push pull bisync`, current preselected | — (`none` means unset) |
+| `FILTER_FROM` | text, validated | unsets (falls back to `rclonex.conf`, if any) |
+| `MOUNT_VOL_NAME` | text | unsets (rclone's default name) |
+| `MOUNT_CACHE_MODE` | `ask_choice default off minimal writes full`, `default` shows the fallback | `default` unsets |
+| `MOUNT_CACHE_DIR`, `MOUNT_CACHE_MAX_SIZE`, `MOUNT_CACHE_MAX_AGE` | text, validated | unsets |
+
+- Enter keeps a value, editing changes it, and clearing the line unsets it
+  (D41). Labels show the fallback from `pair_defaults`, for example
+  `Cache dir (empty = /home/u/.cache/rclone, built-in)`.
+- `MOUNT_*` keys are asked only when the chosen mode is `none`. Choosing a
+  sync mode removes the pair's `MOUNT_*` keys and lists them in the summary.
+- The guard from D15 still applies: choosing a sync mode for a pair that has
+  a unit is refused on the spot, and the mode is asked again.
+- At the end it prints the changes (`KEY: old → new`, `KEY: old → (unset)`)
+  and asks `Save? [Y/n]`. With no changes it logs `No changes` and exits 0.
+  On no, nothing is written (exit 1, `Changes discarded`).
+- The file is written with `pair_apply_changes`, validated with
+  `pair_load_file`, and moved into place. Comments in the file survive.
+
+### `-e` / `--editor`
+
+The current editor flow, unchanged: `$VISUAL`, `$EDITOR`, `nano`, `vi` on a
+temporary copy, saved only when it validates. It needs a terminal on stdin and
+stdout, as today.
+
+### `--set KEY=VALUE` and `--unset KEY`
+
+No terminal needed. `KEY` must be a pair key (`--global`: a global key).
+`--unset KEY` removes the key so it falls back (D41). `--set KEY=` with an
+empty value does the same, following the "empty means unset" rule. Path
+values are written as given; `~/` and `$HOME/` are expanded when the file is
+read, as everywhere else.
+
+- Unsetting `REMOTE` or `LOCAL` is refused (required keys).
+- Setting a `MOUNT_*` key on a sync pair, or on a pair that becomes one in
+  the same call, is refused (exit 2): mount settings only apply to mount
+  pairs (D13).
+- `--set SYNC_MODE=none` is the same as `--unset SYNC_MODE`. The D15 guard
+  applies.
+- The result goes through the same apply, validate, move steps as the
+  interactive mode. An invalid result changes nothing (exit 1, errors
+  logged).
+
+### `--global` (D44)
+
+Edits `rclonex.conf`, which holds `FILTER_FROM` and the `MOUNT_CACHE_*` keys.
+
+- Interactive: those keys only, with the same rules; the fallback in the
+  labels is the built-in default. There is no `SYNC_MODE` or `MOUNT_VOL_NAME`.
+- `-e`: a missing file starts from a commented template that lists the keys
+  and built-in defaults. When the edited copy is unchanged, nothing is
+  created.
+- Validation uses `pair_global_valid <tmp>`.
+- Interactive mode, `--set`, and `--unset` create a missing file only when a value is
+  set. Unsetting the last key leaves the file with only its comments; it is
+  never deleted.
+
+### After saving
+
+- A pair: the existing warning when its service is active
+  (`run 'rclonex service restart <pair>'`).
+- `--global`: one warning listing every pair with an active service, since
+  the change may affect them all, and telling the user to run
+  `rclonex service restart <pair>` for each (D45). Nothing is restarted
+  automatically, because a restart unmounts.
+
+## Decisions
+
+| # | Decision |
+|---|---|
+| D38 | **Confirmed.** `MOUNT_VOL_NAME` passes both `--volname` and `--devname`. On Linux only `--devname` has an effect (the mount table); file managers show the folder name. Pair-only, not a global default. |
+| D39 | **Confirmed.** No `configure` command: `add` and `edit` cover mount settings, and `edit --global` covers `rclonex.conf`. |
+| D40 | **Confirmed.** Mount flags and a sync mode are mutually exclusive on `add`: a mount flag is accepted only without `-s` or with `-s none`, and makes a mount pair; with `-s push\|pull\|bisync` it is a usage error. |
+| D41 | **Confirmed.** An empty value unsets a key, so it falls back to `rclonex.conf` or the built-in default. `add` leaves unanswered keys out of the file for the same reason. |
+| D42 | **Confirmed.** `edit` is interactive by default, `-e`/`--editor` opens the editor, and `--set KEY=VALUE` / `--unset KEY` are the scripted forms (`--set KEY=` with an empty value also unsets). |
+| D43 | **Confirmed.** Interactive `edit`, `--set`, and `--unset` change files line by line (`pair_apply_changes`): matching key lines are replaced or dropped, every other line is copied as is into a temp file, missing keys are appended, and the temp file replaces the original only after it validates. Comments and order survive. |
+| D44 | **Confirmed.** `edit --global` edits `rclonex.conf` with the same three modes. |
+| D45 | **Confirmed.** Saving `rclonex.conf` warns once, listing every pair whose service is active and telling the user to run `service restart`; it never restarts anything. |
+| D46 | **Confirmed.** `MOUNT_*` keys already present in a sync pair's file stay valid (ignored, as today), so existing files keep loading. Only new edits refuse them. |
+
+## Tests
+
+- `test_pairs.sh`: `MOUNT_VOL_NAME` accepted in a pair and rejected in
+  `rclonex.conf`; `pair_defaults` with and without `rclonex.conf`;
+  `pair_apply_changes` replaces in place, appends, removes, keeps comments and
+  blank lines, quotes a value holding `"`, refuses one holding both quotes,
+  refuses an unknown key, and starts a missing file with the header;
+  `pair_global_valid <file>`.
+- `test_prompt.sh`: `ask_choice` with a preselected item on Enter, and
+  unchanged without one; `ask_valid_text` asks again until the validator
+  accepts.
+- `test_rclone.sh`: the mount arguments with and without `MOUNT_VOL_NAME`
+  (a name with a space stays one argument).
+- `test_mount.sh`: the mock call log has `--volname N --devname N`.
+- `test_add.sh`: each mount flag written; a mount flag with `-s push` exits
+  2; a mount flag with `-s none` is accepted; a mount flag skips the
+  sync-mode prompt; the mount-settings prompt on
+  yes (empty answers not written) and on no.
+- `test_edit.sh`: interactive: keep all (`No changes`), change one, clear one
+  (unset), switch to a sync mode (mount keys removed), the D15 guard, decline
+  `Save?`, comments survive, no terminal exits 2. `-e`: the existing editor
+  tests move to `-e`. `--set`/`--unset`: set, `--unset`, `--set KEY=`, unknown key,
+  `--unset REMOTE`, a mount key on a sync pair, the same key in `--set` and
+  `--unset`, combined with `-e`, invalid value leaves the file unchanged. `--global`: interactive, `-e` with the template and no
+  file created when unchanged, `--set`/`--unset`, the active-service warning.
