@@ -12,7 +12,7 @@ __make_driver() {
     cat > "$SANDBOX/drive.sh" <<'EOF'
 set -euo pipefail
 source "$RCLONEX_LIB/prompt.sh"
-result="unchanged"
+result="${DRIVE_RESULT-unchanged}"
 status=0
 "$@" >"$SANDBOX/prompt.stdout" || status=$?
 printf '\nstatus=%s result=%s\n' "$status" "$result" >&2
@@ -117,6 +117,57 @@ test_choice_returns_item_and_asks_again_on_invalid_input() {
     assert_contains "$RUN_STDOUT" "Please enter a number from 1 to 3."
     assert_contains "$RUN_STDOUT" "status=0 result=push"
     __assert_stdout_unused
+}
+
+test_choice_enter_keeps_the_preselected_item() {
+    export DRIVE_RESULT=push
+
+    __drive $'\n' ask_choice "Sync mode" result none push pull
+
+    assert_contains "$RUN_STDOUT" "2) push (current)"
+    assert_contains "$RUN_STDOUT" "Enter = 2"
+    assert_contains "$RUN_STDOUT" "status=0 result=push"
+}
+
+test_choice_preselected_item_can_be_changed() {
+    export DRIVE_RESULT=push
+
+    __drive $'3\n' ask_choice "Sync mode" result none push pull
+
+    assert_contains "$RUN_STDOUT" "status=0 result=pull"
+}
+
+test_choice_without_current_item_still_requires_a_number() {
+    export DRIVE_RESULT=other
+
+    __drive $'\n2\n' ask_choice "Pick" result a b
+
+    assert_not_contains "$RUN_STDOUT" "(current)"
+    assert_contains "$RUN_STDOUT" "Please enter a number from 1 to 2."
+    assert_contains "$RUN_STDOUT" "status=0 result=b"
+}
+
+test_valid_text_asks_until_the_validator_accepts() {
+    __make_driver
+    # Accepts only answers ending in "ok", so the empty answer is rejected.
+    # shellcheck disable=SC2016 # expanded by the driver
+    sed -i '1a __ends_ok() { [[ "$1" == *ok ]] || { echo "rejected:$1" >&2; return 1; }; }' "$SANDBOX/drive.sh"
+
+    # A retry starts from the rejected answer, so "ok" is appended to "bad".
+    run_tty $'\nbad\nok\n' bash "$SANDBOX/drive.sh" ask_valid_text "Value" "" __ends_ok result
+
+    assert_contains "$RUN_STDOUT" "rejected:"
+    assert_contains "$RUN_STDOUT" "rejected:bad"
+    assert_contains "$RUN_STDOUT" "status=0 result=badok"
+    __assert_stdout_unused
+}
+
+test_valid_text_ctrl_d_cancels() {
+    __make_driver
+    sed -i '1a __never() { return 1; }' "$SANDBOX/drive.sh"
+    run_tty $'\n\004' bash "$SANDBOX/drive.sh" ask_valid_text "Value" "" __never result
+
+    assert_contains "$RUN_STDOUT" "status=1 result=unchanged"
 }
 
 test_choice_ctrl_d_cancels() {

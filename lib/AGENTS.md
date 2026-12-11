@@ -127,9 +127,9 @@ Each library has one responsibility:
 |---|---|---|
 | `color.sh` | Color codes chosen from `NO_COLOR`, `FORCE_COLOR`, and the TTY of the given stream | Logging, output formatting |
 | `log.sh` | `log_info`, `log_warn`, `log_error`, `log_success` to stderr | Prompts, tables |
-| `prompt.sh` | Console prompts: `ask_text`, `ask_confirm`, `ask_choice` | Deciding when to ask, validating answers, any rclone/pair/systemd logic |
+| `prompt.sh` | Console prompts: `ask_text`, `ask_valid_text`, `ask_confirm`, `ask_choice` | Deciding when to ask, validating answers, any rclone/pair/systemd logic |
 | `rclone.sh` | Finding rclone and its version, remote existence (`listremotes`), reachability checks, building rclone argument arrays | Pair file parsing, systemd |
-| `pairs.sh` | Config paths, pair ID rules, discovering `pairs.d`, parsing and validating pair files and `rclonex.conf`, merging defaults, writing new pair files | rclone calls, systemd |
+| `pairs.sh` | Config paths, pair ID rules, discovering `pairs.d`, parsing and validating pair files and `rclonex.conf`, merging defaults, writing new pair files, applying key changes to a copy of a file | rclone calls, systemd |
 | `table.sh` | Rendering tab-separated rows as an aligned table with a bold header on stdout | Data gathering, logging |
 | `fuse.sh` | Finding `fusermount3`/`fusermount`, mount state (`mountpoint`, plus the mount table for stale mounts), unmounting and clearing stale mounts | rclone calls, pair parsing, systemd |
 | `systemd.sh` | Unit paths and names, unit file writing and escaping, the ownership marker, enable/disable/state queries, daemon-reload, linger state | Pair parsing, rclone calls |
@@ -146,8 +146,9 @@ dialog hides what the user is asked to confirm.
 | Function | Behavior |
 |---|---|
 | `ask_text <prompt> <default> <result_name>` | `read -r -e -i`, pre-filled with the default |
+| `ask_valid_text <prompt> <initial> <validator> <result_name>` | `ask_text` until the caller's validator function accepts the answer; a retry starts from the rejected answer |
 | `ask_confirm <prompt> [default]` (`default` is `1` or `0`, default `0`) | `[y/N]` or `[Y/n]`, re-asks on invalid input |
-| `ask_choice <prompt> <result_name> <item>...` | Numbered list, re-asks on invalid input |
+| `ask_choice <prompt> <result_name> <item>...` | Numbered list, re-asks on invalid input; an item equal to the result variable's value is marked `(current)` and kept on Enter |
 
 Rules:
 
@@ -164,7 +165,8 @@ Rules:
 - **Answers come back only through the nameref**, never as printed text. The
   result variable is left unchanged on cancel.
 - **No validation inside prompts.** The command checks the answer (pair ID,
-  remote, path) and asks again when it's invalid.
+  remote, path) and asks again when it's invalid. `ask_valid_text` only runs
+  the loop: the rules live in the validator function the command passes.
 
 ## Behavior Rules
 

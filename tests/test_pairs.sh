@@ -168,7 +168,7 @@ test_value_errors_name_the_source_of_the_value() {
     run_cmd pair_load docs config
 
     assert_status 1
-    assert_contains "$RUN_STDERR" "default: MOUNT_CACHE_DIR must be an absolute path"
+    assert_contains "$RUN_STDERR" "built-in: MOUNT_CACHE_DIR must be an absolute path"
     assert_not_contains "$RUN_STDERR" "docs.conf"
 }
 
@@ -383,6 +383,142 @@ test_write_leaves_no_temp_files() {
     run_cmd pair_write docs input
 
     assert_eq "docs.conf" "$(ls -A "$RCLONEX_CONFIG_DIR/pairs.d")"
+}
+
+# --- mount volume name, defaults, global file -----------------------------
+
+test_vol_name_is_a_pair_key_but_not_a_global_one() {
+    local -A config=()
+
+    use_lib pairs
+    __put docs.conf $'REMOTE=od:\nLOCAL=/media/od\nMOUNT_VOL_NAME="My OneDrive"\n'
+
+    pair_load docs config
+    assert_eq "My OneDrive" "${config[MOUNT_VOL_NAME]}"
+
+    __put_global $'MOUNT_VOL_NAME=x\n'
+    run_cmd pair_global_valid
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "unknown key MOUNT_VOL_NAME"
+}
+
+test_defaults_are_built_in_then_global() {
+    local -A values=()
+    local -A sources=()
+
+    use_lib pairs
+
+    pair_defaults values sources
+    assert_eq writes "${values[MOUNT_CACHE_MODE]}"
+    assert_eq "$HOME/.cache/rclone" "${values[MOUNT_CACHE_DIR]}"
+    assert_eq "" "${values[MOUNT_VOL_NAME]}"
+    assert_eq built-in "${sources[MOUNT_CACHE_MODE]}"
+
+    __put_global $'MOUNT_CACHE_MODE=full\nMOUNT_CACHE_DIR=~/c\n'
+    pair_defaults values sources
+    assert_eq full "${values[MOUNT_CACHE_MODE]}"
+    # shellcheck disable=SC2088 # the literal ~/ as written in the file
+    assert_eq "~/c" "${values[MOUNT_CACHE_DIR]}" "defaults are not expanded"
+    assert_eq "$RCLONEX_CONFIG_DIR/rclonex.conf" "${sources[MOUNT_CACHE_MODE]}"
+    assert_eq built-in "${sources[MOUNT_CACHE_MAX_AGE]}"
+
+    __put_global $'BROKEN\n'
+    run_cmd pair_defaults values sources
+    assert_status 1
+}
+
+test_global_valid_checks_a_given_file() {
+    use_lib pairs
+    printf 'MOUNT_CACHE_MODE=all\n' > "$SANDBOX/other.conf"
+
+    run_cmd pair_global_valid "$SANDBOX/other.conf"
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "other.conf: MOUNT_CACHE_MODE must be"
+
+    run_cmd pair_global_valid
+    assert_status 0
+}
+
+test_global_template_is_valid_and_sets_nothing() {
+    local -A values=()
+
+    use_lib pairs
+    pair_global_template > "$SANDBOX/template.conf"
+
+    pair_global_valid "$SANDBOX/template.conf"
+    pair_read_values "$SANDBOX/template.conf" values PAIR_GLOBAL_KEYS
+    assert_eq 0 "${#values[@]}"
+    assert_contains "$(cat "$SANDBOX/template.conf")" '#MOUNT_CACHE_MODE="writes"'
+}
+
+# --- pair_apply_changes ----------------------------------------------------
+
+test_apply_replaces_appends_removes_and_keeps_comments() {
+    local -A changes=(
+        [LOCAL]="/media/new"
+        [MOUNT_CACHE_MODE]=""
+        [MOUNT_VOL_NAME]="My Drive"
+        [FILTER_FROM]=""
+    )
+
+    use_lib pairs
+    printf '%s\n' '# my pair' 'REMOTE=od:' '' '# where it goes' "LOCAL='/media/old'" 'MOUNT_CACHE_MODE=full' > "$SANDBOX/src.conf"
+
+    pair_apply_changes "$SANDBOX/src.conf" "$SANDBOX/dest.conf" changes PAIR_KEYS
+
+    assert_eq $'# my pair\nREMOTE=od:\n\n# where it goes\nLOCAL="/media/new"\nMOUNT_VOL_NAME="My Drive"' "$(cat "$SANDBOX/dest.conf")"
+    assert_eq "LOCAL='/media/old'" "$(sed -n 5p "$SANDBOX/src.conf")" "src is untouched"
+}
+
+test_apply_handles_a_last_line_without_newline_and_duplicates() {
+    local -A changes=([LOCAL]="/b")
+
+    use_lib pairs
+    printf 'LOCAL=/a\nLOCAL=/a2\nREMOTE=od:' > "$SANDBOX/src.conf"
+
+    pair_apply_changes "$SANDBOX/src.conf" "$SANDBOX/dest.conf" changes PAIR_KEYS
+
+    assert_eq $'LOCAL="/b"\nREMOTE=od:' "$(cat "$SANDBOX/dest.conf")"
+}
+
+# shellcheck disable=SC2034 # the arrays are read by name
+test_apply_quotes_like_pair_write() {
+    local -A changes=([FILTER_FROM]='/f/say "hi"')
+
+    use_lib pairs
+    printf 'REMOTE=od:\n' > "$SANDBOX/src.conf"
+
+    pair_apply_changes "$SANDBOX/src.conf" "$SANDBOX/dest.conf" changes PAIR_KEYS
+
+    assert_contains "$(cat "$SANDBOX/dest.conf")" "FILTER_FROM='/f/say \"hi\"'"
+}
+
+# shellcheck disable=SC2034 # the arrays are read by name
+test_apply_refuses_bad_values_and_unknown_keys() {
+    local -A both=([LOCAL]="/a'b\"c")
+    local -A newline=([LOCAL]=$'/a\nREMOTE=evil:')
+    local -A unknown=([MOUNT_VOL_NAME]="x")
+
+    use_lib pairs
+    printf 'REMOTE=od:\n' > "$SANDBOX/src.conf"
+
+    run_cmd pair_apply_changes "$SANDBOX/src.conf" "$SANDBOX/dest.conf" both PAIR_KEYS
+    assert_status 1
+    assert_contains "$RUN_STDERR" "cannot contain both"
+
+    run_cmd pair_apply_changes "$SANDBOX/src.conf" "$SANDBOX/dest.conf" newline PAIR_KEYS
+    assert_status 1
+    assert_contains "$RUN_STDERR" "control character"
+
+    run_cmd pair_apply_changes "$SANDBOX/src.conf" "$SANDBOX/dest.conf" unknown PAIR_GLOBAL_KEYS
+    assert_status 1
+    assert_contains "$RUN_STDERR" "Unknown key: MOUNT_VOL_NAME"
+    assert_no_file "$SANDBOX/dest.conf"
+
+    run_cmd pair_apply_changes "$SANDBOX/missing.conf" "$SANDBOX/dest.conf" both PAIR_KEYS
+    assert_status 1
 }
 
 test_library_never_sources_or_evals_config() {

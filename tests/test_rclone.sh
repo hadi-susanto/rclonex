@@ -173,6 +173,22 @@ test_mount_args_use_the_cache_settings_and_no_daemon() {
     assert_not_contains "${args[*]}" "--daemon"
 }
 
+# shellcheck disable=SC2034 # config is read by name
+test_mount_args_name_the_volume_and_device() {
+    local -A config=(
+        [REMOTE]="od:" [LOCAL]="/media/od" [SYNC_MODE]="" [FILTER_FROM]="/f/rules"
+        [MOUNT_VOL_NAME]="My OneDrive"
+        [MOUNT_CACHE_MODE]=writes [MOUNT_CACHE_DIR]="/c" [MOUNT_CACHE_MAX_SIZE]=1G [MOUNT_CACHE_MAX_AGE]=720h
+    )
+    local -a args=()
+
+    use_lib rclone
+
+    rclone_mount_args config args
+
+    assert_eq "--volname|My OneDrive|--devname|My OneDrive|--filter-from|/f/rules" "$(IFS='|'; printf '%s' "${args[*]: -6}")"
+}
+
 main() {
     harness_main
 }

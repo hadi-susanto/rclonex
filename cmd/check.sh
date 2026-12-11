@@ -178,7 +178,7 @@ __check_global() {
     local counts_name="$1"
     local file
 
-    file="$(pair_config_dir)/rclonex.conf"
+    file="$(pair_global_file)"
 
     if [[ ! -e "$file" ]]; then
         return 0
