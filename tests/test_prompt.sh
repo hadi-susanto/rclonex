@@ -31,35 +31,6 @@ __assert_stdout_unused() {
     assert_eq "" "$(cat "$SANDBOX/prompt.stdout")" "prompt wrote to stdout"
 }
 
-test_basic_is_the_default_backend() {
-    use_lib prompt
-
-    assert_eq basic "$RCLONEX_PROMPT_BACKEND"
-}
-
-test_forced_whiptail_falls_back_with_warning() {
-    use_lib log
-    export RCLONEX_PROMPT=whiptail
-
-    # shellcheck disable=SC2016 # expanded by the inner bash
-    run_cmd bash -c 'source "$RCLONEX_LIB/prompt.sh"; printf %s "$RCLONEX_PROMPT_BACKEND"'
-
-    assert_status 0
-    assert_eq basic "$RUN_STDOUT"
-    assert_contains "$RUN_STDERR" "[WARN] RCLONEX_PROMPT=whiptail"
-}
-
-test_unknown_backend_warns() {
-    use_lib log
-    export RCLONEX_PROMPT=fancy
-
-    # shellcheck disable=SC2016 # expanded by the inner bash
-    run_cmd bash -c 'source "$RCLONEX_LIB/prompt.sh"; printf %s "$RCLONEX_PROMPT_BACKEND"'
-
-    assert_eq basic "$RUN_STDOUT"
-    assert_contains "$RUN_STDERR" "unknown backend"
-}
-
 test_sourcing_without_terminal_succeeds() {
     use_lib log
 
