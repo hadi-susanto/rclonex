@@ -12,6 +12,7 @@ spec into shippable steps and fill in the details it leaves open.
 | 3 | `feature/sync-check` | [03-sync-check.md](03-sync-check.md) | 2 |
 | 4a | `feature/mount` | [04a-mount.md](04a-mount.md) | 3 |
 | 4b | `feature/service` | [04b-service.md](04b-service.md) | 4a |
+| 4c | `fix/stale-mount` | [04c-stale-mount.md](04c-stale-mount.md) | 5 |
 | 5 | `feature/install` | [05-install.md](05-install.md) | 4b |
 | 6 | `feature/whiptail` | [06-whiptail.md](06-whiptail.md) | 2 (merged after 5) |
 
@@ -88,3 +89,7 @@ that introduces them. Confirmed ones are marked.
 | D30 | **Confirmed.** An existing rclonex clone at `--dir`, owned by the current user, is updated with `git pull --ff-only` (`--branch` is ignored with a warning); any other existing path is refused. | 05 |
 | D31 | **Confirmed.** Run as a file next to an `rclonex` entrypoint (`./install.sh` in a clone), it uses that clone and never clones or pulls. | 05 |
 | D32 | **Confirmed.** `--uninstall` removes the link when it points into the local clone or any rclonex clone, so it needs no `--dir`. It never deletes the clone or the config; it prints how. | 05 |
+| D33 | **Confirmed.** `fuse_mount_state` reports `mounted`, `stale`, or `none`: `mountpoint -q` decides `mounted`; a mount point still listed in `/proc/self/mountinfo` (`RCLONEX_MOUNTINFO_FILE` in tests) is `stale`. `fuse_is_mounted` counts both. | 04c |
+| D34 | **Confirmed.** `mount` (including `--foreground`, the service's `ExecStart`) and `service enable` clear a stale LOCAL themselves (`-u`, then `-uz`), so a service whose rclone crashed recovers on restart. A lazy unmount is used only for stale mounts. | 04c |
+| D35 | **Confirmed.** `unmount` clears a stale LOCAL, `list` shows `stale`, `check` warns, and `sync`/`remove` refuse it like any mount. | 04c |
+| D36 | **Confirmed.** Ctrl+C on `mount --foreground` while LOCAL is busy can leave a stale mount; rclonex cannot prevent it after `exec`, so it is documented and the next `mount` or `unmount` recovers. | 04c |

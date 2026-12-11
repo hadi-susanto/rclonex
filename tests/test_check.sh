@@ -370,6 +370,18 @@ test_unreachable_manager_skips_state_checks() {
     assert_contains "$RUN_STDOUT" "SKIP  linger (user manager unreachable)"
 }
 
+test_stale_mount_warns_and_skips_the_local_check() {
+    __put photos.conf "REMOTE=od:P"$'\n'"LOCAL=$SANDBOX/photos"$'\n'
+    mock_reply rclone.listremotes 0 $'od:\n'
+    mock_stale_mount "$SANDBOX/photos"
+
+    rclonex_run check --offline
+
+    assert_contains "$RUN_STDOUT" "WARN  photos: stale mount at $SANDBOX/photos (rclone is no longer running; run 'rclonex unmount photos')"
+    assert_not_contains "$RUN_STDOUT" "photos: LOCAL"
+    assert_no_mock_calls fusermount3
+}
+
 main() {
     harness_main
 }

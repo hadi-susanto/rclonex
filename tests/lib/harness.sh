@@ -371,6 +371,27 @@ mock_reply() {
 }
 
 ##
+# mock_stale_mount <dir>
+#
+# Makes dir look like a stale mount: listed in the sandbox mount table (with
+# its parent resolved and the kernel's octal escapes) while mountpoint keeps
+# failing. Clearing it through the fusermount mocks does not remove the line.
+#
+# Parameters:
+#   dir    Absolute directory.
+#
+mock_stale_mount() {
+    local stale_dir="$1"
+    local stale_parent
+
+    stale_parent="$(readlink -f -- "${stale_dir%/*}/")"
+    stale_dir="${stale_parent%/}/${stale_dir##*/}"
+    stale_dir="${stale_dir//\\/\\134}"
+    stale_dir="${stale_dir// /\\040}"
+    printf '265 33 0:63 / %s rw,nosuid,nodev - fuse.rclone od: rw\n' "$stale_dir" >> "$RCLONEX_MOUNTINFO_FILE"
+}
+
+##
 # mock_then <key> <other_key> <status>
 #
 # Adds a follow-up to a reply: after the mock answers <key>, the reply of
@@ -526,8 +547,11 @@ __harness_enter_sandbox() {
         ln -s -- "$RCLONEX_TESTS_DIR/mocks/mock" "$SANDBOX/bin/$mock_name"
     done
 
-    # Nothing is mounted unless a test says so (the generic default is 0).
+    # Nothing is mounted unless a test says so (the generic default is 0),
+    # and the mount table is empty, so no real mount ever looks stale.
     printf '1\n' > "$MOCK_STATE/mountpoint.status"
+    export RCLONEX_MOUNTINFO_FILE="$SANDBOX/mountinfo"
+    : > "$RCLONEX_MOUNTINFO_FILE"
 
     export PATH="$SANDBOX/bin:$PATH"
     cd -- "$SANDBOX"

@@ -255,6 +255,18 @@ test_help_forms() {
     assert_status 0
 }
 
+test_stale_local_fails_that_pair_and_never_syncs() {
+    __pair docs push
+    __remotes
+    mock_stale_mount "$SANDBOX/docs"
+
+    rclonex_run sync docs -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[docs] LOCAL $SANDBOX/docs is a mount point"
+    assert_not_contains "$(mock_calls rclone)" "rclone sync"
+}
+
 main() {
     harness_main
 }

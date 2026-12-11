@@ -200,7 +200,7 @@ rclonex list --porcelain | cut -f1
 ```
 
 Shows each pair's remote, local directory, sync mode, whether LOCAL is
-mounted, and its service state. `--porcelain` prints tab-separated rows with
+mounted (`yes`, `no`, or `stale`, see below), and its service state. `--porcelain` prints tab-separated rows with
 no header or colors: pair, remote, local, sync mode, mounted, enabled,
 active. New columns are only ever appended.
 
@@ -272,6 +272,15 @@ the background by default. LOCAL is created when missing and must be empty.
 `--foreground` keeps rclone in the foreground until Ctrl+C. `unmount` uses
 `fusermount3 -u` (or `fusermount -u`) and fails while files are open in the
 mount. Both refuse while the pair's service is active.
+
+**Stale mounts.** If rclone stops while something still uses LOCAL (for
+example Ctrl+C on `mount --foreground` while a shell is `cd`'d into it, or
+rclone crashing), rclone's unmount fails and the mount stays behind with
+nothing serving it: any access fails with `Transport endpoint is not
+connected`. `list` shows such a pair as `stale` and `check` warns about it.
+The next `rclonex mount`, `rclonex unmount`, or service start clears it
+(`fusermount3 -u`, then a lazy `-uz` when it is still busy, which is safe
+because no rclone process is left to flush writes).
 
 ### service
 

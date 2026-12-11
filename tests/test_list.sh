@@ -126,6 +126,15 @@ test_service_columns_show_question_marks_without_manager() {
     assert_eq "photos"$'\t'"od:"$'\t'"/data/photos"$'\t\tno\t?\t?' "$RUN_STDOUT"
 }
 
+test_mounted_column_shows_stale() {
+    __put docs $'REMOTE=od:\nLOCAL=/data/docs\n'
+    mock_stale_mount /data/docs
+
+    rclonex_run list --porcelain
+
+    assert_eq "docs"$'\t'"od:"$'\t'"/data/docs"$'\t'$'\t'"stale"$'\t-\t-' "$RUN_STDOUT"
+}
+
 main() {
     harness_main
 }

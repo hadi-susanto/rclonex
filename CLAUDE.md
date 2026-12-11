@@ -17,7 +17,7 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh` and its backends, no `exit`, results through namerefs |
 | `tests/AGENTS.md` | Test suite: runner, sandbox, mocks, asserts, one file per area, Ctrl+C handling |
 | `README.md` | User docs: install, quick start, config format, commands |
-| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D32) |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D36) |
 
 Status: new project. This file is the design spec until the code exists. Once a
 part is implemented the source is authoritative: update this file and
@@ -55,7 +55,7 @@ lib/__prompt-whiptail.sh # whiptail dialogs
 lib/rclone.sh            # detection, version, remote existence/reachability
 lib/pairs.sh             # discover/parse/validate pairs.d and rclonex.conf
 lib/systemd.sh           # unit write/remove/state, daemon-reload
-lib/fuse.sh              # fusermount3/fusermount, mount-point state, unmount
+lib/fuse.sh              # fusermount3/fusermount, mount state (mounted/stale/none), unmount
 tests/run.sh             # test runner: tests/run.sh [file...]
 tests/lib/harness.sh     # sandbox, asserts, mock helpers (sourced by tests)
 tests/mocks/mock         # generic mock linked as rclone, systemctl, ...
@@ -92,7 +92,7 @@ tests/fixtures/          # fixture test files for the runner's own tests
 | `edit <pair>` | Opens `$VISUAL`, then `$EDITOR`, then `nano`, then `vi` on a temporary copy, and replaces the pair file only when the copy validates (otherwise offers to edit again or discards the change). Warns that an active service needs `service restart`, and refuses to add `SYNC_MODE` to a pair that has a unit. |
 | `sync <pair>... [--dry-run] [--resync] [-y]` | Checks that each remote exists and is reachable first (a failure fails only that pair). `--resync` on a pair that is not `bisync` exits 2. After a failed `bisync` without `--resync` it prints a hint, never adds the flag. `push` = `rclone sync LOCAL REMOTE`, `pull` = `rclone sync REMOTE LOCAL`, `bisync` = `rclone bisync LOCAL REMOTE`. `push`/`pull` delete files on the destination, so they show the direction and ask for confirmation unless `-y` or `--dry-run`. `--resync` is passed only when the user gives it, never added automatically. |
 | `mount <pair> [--foreground]` | Mount pairs only. Creates a missing LOCAL and refuses a non-empty one. Without `--foreground`, uses rclone `--daemon`. Refuses while the pair's service is active or LOCAL is already a mount point. With `--foreground`, finishes with `exec rclone mount ...` so the process keeps its PID (required for `Type=notify`). |
-| `unmount <pair>` | `fusermount3 -u` (falls back to `fusermount -u`) on LOCAL. Refuses if the pair's service owns the mount (points to `service disable`/`restart`). |
+| `unmount <pair>` | `fusermount3 -u` (falls back to `fusermount -u`) on LOCAL. Refuses if the pair's service owns the mount (points to `service disable`/`restart`). Clears a stale mount (below). |
 | `service enable\|disable\|status\|restart [<pair>]` | Manages `rclonex-<pair>.service` (see below). `status` without a pair lists all rclonex units; `status --porcelain` prints tab-separated rows. |
 | `check [<pair>] [--offline]` | One `OK`/`WARN`/`FAIL`/`SKIP`/`INFO` line per check on stdout, summary on stderr: rclone present and version, fusermount, pair files parse, remotes exist (`rclone listremotes`), remotes reachable (skipped with `--offline`), LOCAL usable, unit `ExecStart` path exists, orphan units without a pair, linger state (`loginctl show-user`). Exit 1 on any FAIL. Read-only. |
 
@@ -150,6 +150,18 @@ REMOTE="onedrive:Documents"
 LOCAL="~/Documents"
 SYNC_MODE="bisync"
 ```
+
+### Stale mounts (D33–D36)
+
+A stale mount is listed in `/proc/self/mountinfo` while its rclone process is
+gone; any access fails with `Transport endpoint is not connected`. It is left
+behind when rclone's unmount fails (for example Ctrl+C on `mount
+--foreground` while LOCAL is busy) or rclone crashes. `lib/fuse.sh` reports
+`mounted` (`mountpoint -q`), `stale`, or `none` (`RCLONEX_MOUNTINFO_FILE`
+overrides the table in tests). `mount`, `service enable`, and `unmount` clear
+a stale LOCAL with `fusermount3 -u`, then `-uz` when busy; a lazy unmount is
+never used on a live mount. `list` shows `stale`, `check` warns, `sync` and
+`remove` refuse it like a mount.
 
 ## Services
 

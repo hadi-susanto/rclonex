@@ -91,6 +91,20 @@ test_active_service_is_refused() {
     assert_no_mock_calls fusermount3
 }
 
+test_stale_mount_is_cleared_lazily_when_busy() {
+    __pair photos
+    mock_stale_mount "$SANDBOX/photos"
+    mock_reply fusermount3 1 "" "Device or resource busy"
+    mock_then fusermount3 fusermount3 0
+
+    rclonex_run unmount photos
+
+    assert_status 0
+    assert_eq "fusermount3 -u $SANDBOX/photos
+fusermount3 -uz $SANDBOX/photos" "$(mock_calls fusermount3)"
+    assert_contains "$RUN_STDERR" "[ OK ] [photos] cleared a stale mount at $SANDBOX/photos"
+}
+
 main() {
     harness_main
 }
