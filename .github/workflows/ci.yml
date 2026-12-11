@@ -29,7 +29,7 @@ jobs:
         run: |
           shellcheck --version
           shellcheck -x \
-            rclonex install.sh cmd/*.sh lib/*.sh \
+            rclonex install.sh cmd/*.sh cmd/*/*.sh lib/*.sh \
             tests/run.sh tests/lib/*.sh tests/mocks/mock \
             tests/test_*.sh tests/fixtures/*.sh
 

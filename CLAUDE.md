@@ -13,11 +13,11 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | File | Scope |
 |---|---|
 | `AGENTS.md` | Global Bash rules: strict mode, `main()` structure, guard clauses, blank line before `return`/`exit`, function docs, `1`/`0` booleans, safety, validation |
-| `cmd/AGENTS.md` | `rclonex` router and `cmd/*.sh`: `__parse_args` → help → `__validate_options` → `main`, `CMD` sub-actions, `exec bash` routing, confirmation, exit codes 0/1/2 |
+| `cmd/AGENTS.md` | `rclonex` router and `cmd/*.sh`: `__parse_args` → help → `__validate_options` → `main`, `CMD` sub-actions, `exec bash` routing, confirmation, exit codes 0/1/2, command parts (`cmd/<command>/*.sh`) |
 | `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh`, no `exit`, results through namerefs |
 | `tests/AGENTS.md` | Test suite: runner, sandbox, mocks, asserts, one file per area, Ctrl+C handling |
 | `README.md` | User docs: install, quick start, config format, commands |
-| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D46) |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D47) |
 
 Status: new project. This file is the design spec until the code exists. Once a
 part is implemented the source is authoritative: update this file and
@@ -43,7 +43,8 @@ README.md                # user docs: install, quick start, config, commands
 cmd/main.sh              # __parse_args + explicit case dispatch
 cmd/help.sh
 cmd/list.sh              # pairs + mount/service state
-cmd/add.sh  remove.sh  edit.sh   # manage pairs.d and rclonex.conf (edit -e uses $VISUAL/$EDITOR)
+cmd/add.sh  remove.sh  edit.sh   # manage pairs.d and rclonex.conf
+cmd/edit/interactive.sh  # part of edit.sh: the interactive edit
 cmd/sync.sh              # push | pull | bisync
 cmd/mount.sh  unmount.sh # foreground/background mount of a pair
 cmd/service.sh           # enable | disable | status | restart <pair>
@@ -87,12 +88,12 @@ tests/fixtures/          # fixture test files for the runner's own tests
 | `list [--porcelain]` | Table of pair, remote, local, sync mode, mounted?, service enabled/active. `--porcelain` prints tab-separated rows to stdout with no colors. |
 | `add <pair> [-r R] [-l L] [-s M] [-f F] [mount flags]` | Writes `pairs.d/<pair>.conf` (`--remote`, `--local`, `--sync-mode push\|pull\|bisync\|none`, `--filter-from`). Mount flags `--vol-name`, `--cache-mode`, `--cache-dir`, `--cache-max-size`, `--cache-max-age` set the `MOUNT_*` keys; they are refused with a sync mode and make a mount pair without `-s` (D40). Prompts for missing values on a TTY, otherwise exits 2; a mount pair added on a TTY without mount flags gets an optional "Customize mount settings?" round, where an empty answer leaves the key unset (D41). Never overwrites an existing file. |
 | `remove <pair>` | Deletes the pair file. Refuses while the pair is mounted or has a unit (tell the user to run `service disable` first). Asks for confirmation unless `-y`. |
-| `edit <pair>\|--global [-e \| --set K=V... --unset K...]` | Interactive by default (D42): asks for every key with the current value prefilled (Enter keeps, clearing unsets), mount keys only for mount pairs (a sync mode removes them), shows the changes, and asks before saving. `--set KEY=VALUE`/`--unset KEY` change keys without a TTY (`--set KEY=` also unsets). `-e` opens `$VISUAL`, then `$EDITOR`, then `nano`, then `vi` on a temporary copy. Changes are applied line by line to a temp copy (comments kept, D43), which replaces the file only when it validates. `--global` edits `rclonex.conf` the same ways, starting a missing file from a commented template (D44). Warns that an active service needs `service restart` (`--global` lists every active one, D45), and refuses to add `SYNC_MODE` to a pair that has a unit. |
+| `edit <pair>\|-g\|--global [--set K=V... --unset K...]` | Interactive by default (D42): asks for every key with the current value prefilled (Enter keeps, clearing unsets), mount keys only for mount pairs (a sync mode removes them), shows the changes, and asks before saving. `--set KEY=VALUE`/`--unset KEY` change keys without a TTY (`--set KEY=` also unsets). There is no editor mode (D47): hand edits are checked with `check`. Changes are applied line by line to a temp copy (comments kept, D43), which replaces the file only when it validates. `-g`/`--global` edits `rclonex.conf` the same ways, first creating a missing file from a commented template that sets nothing (D44). Warns that an active service needs `service restart` (`--global` lists every active one, D45), and refuses to add `SYNC_MODE` to a pair that has a unit. |
 | `sync <pair>... [--dry-run] [--resync] [-y]` | Checks that each remote exists and is reachable first (a failure fails only that pair). `--resync` on a pair that is not `bisync` exits 2. After a failed `bisync` without `--resync` it prints a hint, never adds the flag. `push` = `rclone sync LOCAL REMOTE`, `pull` = `rclone sync REMOTE LOCAL`, `bisync` = `rclone bisync LOCAL REMOTE`. `push`/`pull` delete files on the destination, so they show the direction and ask for confirmation unless `-y` or `--dry-run`. `--resync` is passed only when the user gives it, never added automatically. |
 | `mount <pair> [--foreground]` | Mount pairs only. Creates a missing LOCAL and refuses a non-empty one. Without `--foreground`, uses rclone `--daemon`. Refuses while the pair's service is active or LOCAL is already a mount point. With `--foreground`, finishes with `exec rclone mount ...` so the process keeps its PID (required for `Type=notify`). |
 | `unmount <pair>` | `fusermount3 -u` (falls back to `fusermount -u`) on LOCAL. Refuses if the pair's service owns the mount (points to `service disable`/`restart`). Clears a stale mount (below). |
 | `service enable\|disable\|status\|restart [<pair>]` | Manages `rclonex-<pair>.service` (see below). `status` without a pair lists all rclonex units; `status --porcelain` prints tab-separated rows. |
-| `check [<pair>] [--offline]` | One `OK`/`WARN`/`FAIL`/`SKIP`/`INFO` line per check on stdout, summary on stderr: rclone present and version, fusermount, pair files parse, remotes exist (`rclone listremotes`), remotes reachable (skipped with `--offline`), LOCAL usable, unit `ExecStart` path exists, orphan units without a pair, linger state (`loginctl show-user`). Exit 1 on any FAIL. Read-only. |
+| `check [<pair>] [--offline]` | One `OK`/`WARN`/`FAIL`/`SKIP`/`INFO` line per check on stdout, summary on stderr: rclone present and version, fusermount, pair files parse, remotes exist (`rclone listremotes`), remotes reachable (skipped with `--offline`), LOCAL usable, unit `ExecStart` path exists, orphan units without a pair, sync pairs that have a unit (D47), linger state (`loginctl show-user`). Exit 1 on any FAIL. Read-only. |
 
 Exit codes: 0 = success, 1 = failure, 2 = usage error or a confirmation that
 is needed with no TTY and no `-y`. Every command accepts `-h`/`--help`.

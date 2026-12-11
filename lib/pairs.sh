@@ -34,6 +34,16 @@ declare -gra PAIR_GLOBAL_KEYS=(
     MOUNT_CACHE_MAX_AGE
 )
 
+# Pair keys that only apply to mount pairs (D13); a sync pair ignores them.
+# shellcheck disable=SC2034 # used by add and edit
+declare -gra PAIR_MOUNT_KEYS=(
+    MOUNT_VOL_NAME
+    MOUNT_CACHE_MODE
+    MOUNT_CACHE_DIR
+    MOUNT_CACHE_MAX_SIZE
+    MOUNT_CACHE_MAX_AGE
+)
+
 # Keys holding paths: a leading ~/ or $HOME/ is expanded to $HOME/.
 declare -gra __PAIR_PATH_KEYS=(LOCAL FILTER_FROM MOUNT_CACHE_DIR)
 
@@ -220,6 +230,59 @@ pair_global_template() {
 #MOUNT_CACHE_MAX_SIZE="1G"
 #MOUNT_CACHE_MAX_AGE="720h"
 EOF
+}
+
+##
+# pair_global_create
+#
+# Creates rclonex.conf from pair_global_template when it does not exist yet.
+# Every line of the template is commented, so the new file changes no
+# default. The file is written to a temporary file and linked into place, so
+# an existing file is never overwritten.
+#
+# Returns:
+#   1 when the file cannot be created (logged). An existing file is success.
+#
+pair_global_create() {
+    local create_file
+    local create_dir
+    local create_tmp
+
+    create_file="$(pair_global_file)"
+    create_dir="${create_file%/*}"
+
+    if [[ -e "$create_file" || -L "$create_file" ]]; then
+        return 0
+    fi
+
+    if ! mkdir -p -- "$create_dir"; then
+        log_error "Cannot create $create_dir"
+
+        return 1
+    fi
+
+    if ! create_tmp="$(mktemp "$create_dir/.rclonex.conf.XXXXXX")"; then
+        log_error "Cannot create a temporary file in $create_dir"
+
+        return 1
+    fi
+
+    if ! pair_global_template > "$create_tmp"; then
+        rm -f -- "$create_tmp"
+        log_error "Cannot write $create_tmp"
+
+        return 1
+    fi
+
+    # Losing a race to another writer is fine: the file exists either way.
+    if ! ln -- "$create_tmp" "$create_file" 2>/dev/null && [[ ! -e "$create_file" ]]; then
+        rm -f -- "$create_tmp"
+        log_error "Cannot create $create_file"
+
+        return 1
+    fi
+
+    rm -f -- "$create_tmp"
 }
 
 ##

@@ -15,36 +15,6 @@ __put_pair() {
     printf '%s' "$__valid" > "$(__pair_file)"
 }
 
-# Creates an editor script. Each run appends its argument to editor.log and
-# replaces the file with the next content from editor.<n> (1, 2, ...); a run
-# without a content file leaves the file unchanged.
-__make_editor() {
-    local index=1
-    local content
-
-    for content in "$@"; do
-        printf '%s' "$content" > "$SANDBOX/editor.$index"
-        index=$(( index + 1 ))
-    done
-
-    cat > "$SANDBOX/editor" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-printf '%s\n' "$*" >> "$SANDBOX/editor.log"
-count=$(wc -l < "$SANDBOX/editor.log")
-if [[ -f "$SANDBOX/editor.$count" ]]; then
-    cat "$SANDBOX/editor.$count" > "${!#}"
-fi
-EOF
-    chmod +x "$SANDBOX/editor"
-    export EDITOR="$SANDBOX/editor"
-}
-
-# Edits docs in the editor (-e), typing $1 at later prompts.
-__edit() {
-    run_tty "$1" "$RCLONEX_REPO_DIR/rclonex" edit docs -e
-}
-
 # Edits docs interactively, typing $1; more arguments go to edit.
 __ask() {
     local input="$1"
@@ -72,109 +42,22 @@ __assert_no_temp_files() {
     assert_eq "docs.conf" "$(ls -A "$RCLONEX_CONFIG_DIR/pairs.d")" "temporary copy left behind"
 }
 
-test_valid_change_is_saved() {
-    __put_pair
-    __make_editor $'REMOTE=od:\nLOCAL=/data/docs\nSYNC_MODE=push\n'
-
-    __edit ""
-
-    assert_status 0
-    assert_contains "$RUN_STDOUT" "Saved pair docs"
-    assert_contains "$(cat "$(__pair_file)")" "SYNC_MODE=push"
-    assert_not_contains "$(cat "$SANDBOX/editor.log")" "$(__pair_file)" "editor opened the real file"
-    __assert_no_temp_files
-}
-
-test_no_change_reports_and_keeps_file() {
-    __put_pair
-    __make_editor
-
-    __edit ""
-
-    assert_status 0
-    assert_contains "$RUN_STDOUT" "No changes"
-    assert_eq "$__valid" "$(cat "$(__pair_file)")"$'\n'
-    __assert_no_temp_files
-}
-
-test_invalid_change_discarded_on_no() {
-    __put_pair
-    __make_editor $'REMOTE=od:\nLOCAL=/\n'
-
-    __edit $'n\n'
-
-    assert_status 1
-    assert_contains "$RUN_STDOUT" "LOCAL must not be /"
-    assert_contains "$RUN_STDOUT" "Edit again? [Y/n]"
-    assert_contains "$RUN_STDOUT" "Changes discarded"
-    assert_eq "$__valid" "$(cat "$(__pair_file)")"$'\n'
-    __assert_no_temp_files
-}
-
-test_invalid_change_can_be_fixed_by_editing_again() {
-    __put_pair
-    __make_editor $'BROKEN\n' $'REMOTE=od:\nLOCAL=/data/fixed\n'
-
-    __edit $'y\n'
-
-    assert_status 0
-    assert_eq 2 "$(wc -l < "$SANDBOX/editor.log")"
-    assert_contains "$(cat "$(__pair_file)")" "LOCAL=/data/fixed"
-    __assert_no_temp_files
-}
-
-test_failing_editor_keeps_file() {
-    __put_pair
-    printf '#!/usr/bin/env bash\nexit 3\n' > "$SANDBOX/editor"
-    chmod +x "$SANDBOX/editor"
-    export EDITOR="$SANDBOX/editor"
-
-    __edit ""
-
-    assert_status 1
-    assert_contains "$RUN_STDOUT" "Editor exited with status 3"
-    assert_eq "$__valid" "$(cat "$(__pair_file)")"$'\n'
-    __assert_no_temp_files
-}
-
-test_visual_wins_and_may_carry_arguments() {
-    __put_pair
-    __make_editor $'REMOTE=od:\nLOCAL=/data/visual\n'
-    export VISUAL="$SANDBOX/editor --wait"
-    export EDITOR=/nonexistent/editor
-
-    __edit ""
-
-    assert_status 0
-    assert_contains "$(cat "$SANDBOX/editor.log")" "--wait "
-    assert_contains "$(cat "$(__pair_file)")" "LOCAL=/data/visual"
-}
-
-test_missing_visual_falls_back_to_editor() {
-    __put_pair
-    __make_editor $'REMOTE=od:\nLOCAL=/data/editor\n'
-    export VISUAL=/nonexistent/visual
-
-    __edit ""
-
-    assert_status 0
-    assert_contains "$(cat "$(__pair_file)")" "LOCAL=/data/editor"
-}
-
 test_needs_a_terminal() {
     __put_pair
-    __make_editor
 
     rclonex_run edit docs
 
     assert_status 2
     assert_contains "$RUN_STDERR" "edit needs a terminal to ask; use --set KEY=VALUE or --unset KEY"
+}
+
+test_editor_option_is_gone() {
+    __put_pair
 
     rclonex_run edit docs -e
 
     assert_status 2
-    assert_contains "$RUN_STDERR" "edit -e needs a terminal for the editor"
-    assert_no_file "$SANDBOX/editor.log"
+    assert_contains "$RUN_STDERR" "Unknown option: -e"
 }
 
 test_unknown_pair_is_usage_error() {
@@ -182,34 +65,6 @@ test_unknown_pair_is_usage_error() {
 
     assert_status 2
     assert_contains "$RUN_STDERR" "Unknown pair: nope"
-}
-
-test_adding_sync_mode_with_a_unit_is_refused() {
-    __put_pair
-    mkdir -p "$RCLONEX_UNIT_DIR"
-    printf '# Managed by rclonex\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.service"
-    __make_editor $'REMOTE=od:\nLOCAL=/data/docs\nSYNC_MODE=push\n'
-
-    __edit $'n\n'
-
-    assert_status 1
-    assert_contains "$RUN_STDOUT" "Run 'rclonex service disable docs' before adding SYNC_MODE"
-    assert_contains "$RUN_STDOUT" "Changes discarded"
-    assert_eq "$__valid" "$(cat "$(__pair_file)")"$'\n'
-}
-
-test_saved_change_with_active_service_warns_to_restart() {
-    __put_pair
-    mkdir -p "$RCLONEX_UNIT_DIR"
-    printf '# Managed by rclonex\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.service"
-    mock_reply systemctl.is-active 0 $'active\n'
-    __make_editor $'REMOTE=od:\nLOCAL=/data/docs\nMOUNT_CACHE_MODE=full\n'
-
-    __edit ""
-
-    assert_status 0
-    assert_contains "$RUN_STDOUT" "run 'rclonex service restart docs' to apply"
-    assert_contains "$(cat "$(__pair_file)")" "MOUNT_CACHE_MODE=full"
 }
 
 # --- interactive (D42) ------------------------------------------------------
@@ -312,13 +167,13 @@ test_interactive_cancel_changes_nothing() {
     __assert_no_temp_files
 }
 
-test_interactive_invalid_file_points_to_the_editor() {
+test_interactive_invalid_file_points_to_check() {
     __put_docs $'REMOTE=od:\nLOCAL=/data/docs\nBROKEN\n'
 
     __ask "" docs
 
     assert_status 1
-    assert_contains "$RUN_STDOUT" "rclonex edit docs -e"
+    assert_contains "$RUN_STDOUT" "Fix $(__pair_file) by hand, then run 'rclonex check docs'"
 }
 
 test_interactive_save_with_active_service_warns_to_restart() {
@@ -378,10 +233,6 @@ test_set_usage_errors_change_nothing() {
     assert_status 2
     assert_contains "$RUN_STDERR" "expects KEY=VALUE"
 
-    rclonex_run edit docs -e --set LOCAL=/a
-    assert_status 2
-    assert_contains "$RUN_STDERR" "cannot be combined"
-
     rclonex_run edit docs --set MOUNT_VOL_NAME=Drive
     assert_status 2
     assert_contains "$RUN_STDERR" "MOUNT_VOL_NAME only applies to mount pairs"
@@ -417,6 +268,7 @@ test_set_on_an_invalid_file_changes_nothing() {
 
     assert_status 1
     assert_contains "$RUN_STDERR" "malformed line"
+    assert_contains "$RUN_STDERR" "then run 'rclonex check docs'"
     assert_eq $'REMOTE=od:\nLOCAL=/data/docs\nBROKEN' "$(cat "$(__pair_file)")"
 }
 
@@ -445,32 +297,15 @@ test_global_interactive_fallback_is_built_in_even_when_set() {
     assert_contains "$RUN_STDOUT" "No changes"
 }
 
-test_global_editor_template_unchanged_creates_nothing() {
-    __make_editor
-
-    run_tty "" "$RCLONEX_REPO_DIR/rclonex" edit --global -e
-
-    assert_status 0
-    assert_contains "$RUN_STDOUT" "No changes"
-    assert_no_file "$(__global_file)"
-    assert_contains "$(cat "$SANDBOX/editor.log")" ".rclonex.conf.edit."
-}
-
-test_global_editor_change_is_validated_and_saved() {
-    __make_editor $'MOUNT_CACHE_MODE=all\n' $'MOUNT_CACHE_MODE=off\n'
-
-    run_tty $'y\n' "$RCLONEX_REPO_DIR/rclonex" edit --global -e
-
-    assert_status 0
-    assert_contains "$RUN_STDOUT" "MOUNT_CACHE_MODE must be"
-    assert_eq "MOUNT_CACHE_MODE=off" "$(cat "$(__global_file)")"
-}
-
 test_global_set_unset_and_usage_errors() {
+    rclonex_run edit --global --set MOUNT_CACHE_MODE=all
+    assert_status 2
+    assert_no_file "$(__global_file)"
+
     rclonex_run edit --global --unset MOUNT_CACHE_MODE
     assert_status 0
     assert_contains "$RUN_STDERR" "No changes"
-    assert_no_file "$(__global_file)"
+    assert_eq "$(use_lib pairs && pair_global_template)" "$(cat "$(__global_file)")"
 
     rclonex_run edit --global --set MOUNT_CACHE_MAX_SIZE=2G
     assert_status 0
@@ -484,6 +319,10 @@ test_global_set_unset_and_usage_errors() {
     rclonex_run edit --global docs --set MOUNT_CACHE_MAX_SIZE=3G
     assert_status 2
     assert_contains "$RUN_STDERR" "takes no pair"
+
+    rclonex_run edit -g --set MOUNT_CACHE_MAX_SIZE=4G
+    assert_status 0
+    assert_contains "$(cat "$(__global_file)")" 'MOUNT_CACHE_MAX_SIZE="4G"'
 }
 
 test_global_save_lists_active_services() {

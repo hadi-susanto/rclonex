@@ -8,15 +8,6 @@ source "$RCLONEX_LIB/pairs.sh"
 # shellcheck source=lib/prompt.sh
 source "$RCLONEX_LIB/prompt.sh"
 
-# Pair keys set by mount flags; they only apply to mount pairs (D40).
-readonly __MOUNT_KEYS=(
-    MOUNT_VOL_NAME
-    MOUNT_CACHE_MODE
-    MOUNT_CACHE_DIR
-    MOUNT_CACHE_MAX_SIZE
-    MOUNT_CACHE_MAX_AGE
-)
-
 # shellcheck disable=SC2034 # namerefs write to the caller's arrays
 __parse_args() {
     local options_name="$1"
@@ -124,7 +115,7 @@ __has_mount_flags() {
     local -n mount_options_ref="$options_name"
     local key
 
-    for key in "${__MOUNT_KEYS[@]}"; do
+    for key in "${PAIR_MOUNT_KEYS[@]}"; do
         if [[ -n "${mount_options_ref[$key]}" ]]; then
             return 0
         fi
@@ -153,7 +144,7 @@ __validate_options() {
         return 2
     fi
 
-    for key in REMOTE LOCAL SYNC_MODE FILTER_FROM "${__MOUNT_KEYS[@]}"; do
+    for key in REMOTE LOCAL SYNC_MODE FILTER_FROM "${PAIR_MOUNT_KEYS[@]}"; do
         if [[ -z "${options_ref[$key]}" ]]; then
             continue
         fi
@@ -222,7 +213,7 @@ __prompt_mount_settings() {
         log_warn "rclonex.conf is invalid; showing built-in defaults"
     fi
 
-    for key in "${__MOUNT_KEYS[@]}"; do
+    for key in "${PAIR_MOUNT_KEYS[@]}"; do
         label="$(pair_key_prompt "$key" "${defaults[$key]}" "${sources[$key]}")"
 
         if [[ "$key" == "MOUNT_CACHE_MODE" ]]; then

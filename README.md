@@ -241,7 +241,6 @@ so it keeps following `rclonex.conf`.
 ```bash
 rclonex edit photos --set MOUNT_VOL_NAME=Photos --unset MOUNT_CACHE_MODE
 rclonex edit --global --set MOUNT_CACHE_MAX_SIZE=5G
-rclonex edit documents -e
 ```
 
 `rclonex edit <pair>` on its own asks for every key with its current value
@@ -252,16 +251,20 @@ them. It lists the changes and asks before saving.
 
 - `--set KEY=VALUE` and `--unset KEY` change keys without prompting, for
   scripts (no terminal needed). `--set KEY=` with an empty value also unsets.
-- `-e`/`--editor` opens a copy of the file in `$VISUAL`, `$EDITOR`, `nano`,
-  or `vi` instead.
-- `--global` edits `rclonex.conf` the same three ways. A missing file starts
-  from a commented template and is only created when something is set.
+- `-g`/`--global` edits `rclonex.conf` the same two ways. A missing file is
+  first created from a template that lists every key, commented out with its
+  default, so it changes nothing until you set a value.
 
 The file is replaced only when the result is valid, and comments and the
 order of the other lines are kept. `edit` refuses to add `SYNC_MODE` to a
 pair that has a service. A running service keeps the old settings until
 `rclonex service restart <pair>`; `edit --global` lists every pair whose
 service is running.
+
+There is no editor mode: to change comments or edit freely, open the file
+(`pairs.d/<pair>.conf` or `rclonex.conf`) in any editor, then run
+`rclonex check <pair>`. `check` reports a broken file, and a sync pair that
+still has a service.
 
 ### remove
 
@@ -339,7 +342,8 @@ A read-only health check that prints one `OK`, `WARN`, `FAIL`, `SKIP`, or
 `INFO` line per check. It covers rclone and its version, `fusermount3`, the
 config files, each pair's remote (configured and reachable; `--offline` skips
 the network), LOCAL, and `FILTER_FROM`, plus services: the user manager, each
-unit, orphan units, linger, and the manager's `PATH` and `RCLONE_CONFIG`.
+unit, orphan units, sync pairs that still have a service, linger, and the
+manager's `PATH` and `RCLONE_CONFIG`. Run it after editing a file by hand.
 It exits 1 when any check fails.
 
 ## Services
@@ -389,7 +393,6 @@ login before the network is up.
 | `RCLONEX_BIN_DIR` | Bin directory for `install.sh` (default `~/.local/bin`) |
 | `NO_COLOR` | Any non-empty value disables colors |
 | `FORCE_COLOR` | Any value other than `0` forces colors, unless `NO_COLOR` is set |
-| `VISUAL`, `EDITOR` | Editor for `rclonex edit` (then `nano`, then `vi`) |
 
 ## License
 

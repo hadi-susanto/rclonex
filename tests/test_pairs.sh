@@ -33,6 +33,21 @@ test_config_dir_prefers_override_then_xdg_then_home() {
     assert_eq "$HOME/.config/rclonex" "$(pair_config_dir)"
 }
 
+test_mount_keys_are_every_mount_pair_key() {
+    local key
+    local -a expected=()
+
+    use_lib pairs
+
+    for key in "${PAIR_KEYS[@]}"; do
+        if [[ "$key" == MOUNT_* ]]; then
+            expected+=("$key")
+        fi
+    done
+
+    assert_eq "${expected[*]}" "${PAIR_MOUNT_KEYS[*]}"
+}
+
 test_valid_ids() {
     local id
 
@@ -451,6 +466,31 @@ test_global_template_is_valid_and_sets_nothing() {
     pair_read_values "$SANDBOX/template.conf" values PAIR_GLOBAL_KEYS
     assert_eq 0 "${#values[@]}"
     assert_contains "$(cat "$SANDBOX/template.conf")" '#MOUNT_CACHE_MODE="writes"'
+}
+
+test_global_create_writes_the_template_once() {
+    use_lib pairs
+
+    pair_global_create
+
+    assert_eq "$(pair_global_template)" "$(cat "$RCLONEX_CONFIG_DIR/rclonex.conf")"
+    assert_eq "rclonex.conf" "$(ls -A "$RCLONEX_CONFIG_DIR")" "temporary file left behind"
+
+    printf 'MOUNT_CACHE_MODE=full\n' > "$RCLONEX_CONFIG_DIR/rclonex.conf"
+    pair_global_create
+
+    assert_eq "MOUNT_CACHE_MODE=full" "$(cat "$RCLONEX_CONFIG_DIR/rclonex.conf")"
+}
+
+test_global_create_fails_when_the_directory_cannot_be_made() {
+    use_lib pairs
+    printf 'x' > "$SANDBOX/file"
+    export RCLONEX_CONFIG_DIR="$SANDBOX/file/rclonex"
+
+    run_cmd pair_global_create
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "Cannot create $SANDBOX/file/rclonex"
 }
 
 # --- pair_apply_changes ----------------------------------------------------
