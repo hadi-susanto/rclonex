@@ -179,7 +179,7 @@ __prompt_missing() {
     fi
 
     if [[ -z "${prompt_options_ref[SYNC_MODE]}" ]]; then
-        ask_choice "Sync mode (used by 'rclonex sync')" value none push pull bisync || return $?
+        ask_choice "Sync mode (used by 'rclonex sync')" value none "${PAIR_SYNC_MODES[@]}" || return $?
         prompt_options_ref[SYNC_MODE]="$value"
     fi
 }

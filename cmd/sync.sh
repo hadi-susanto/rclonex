@@ -85,16 +85,19 @@ __parse_args() {
     done
 }
 
-# Returns 0 when any of the pairs is push or pull (they delete files on the
-# destination). Pairs must already be validated.
+# Returns 0 when any of the pairs deletes files: push and pull on the
+# destination, move-push and move-pull on the source. Pairs must already be
+# validated.
 __has_destructive_pair() {
     local pair
     local -A config=()
+    local -A info=()
 
     for pair in "$@"; do
         pair_load "$pair" config 2>/dev/null || continue
+        pair_sync_mode_info "${config[SYNC_MODE]}" info || continue
 
-        if [[ "${config[SYNC_MODE]}" == "push" || "${config[SYNC_MODE]}" == "pull" ]]; then
+        if [[ "${info[DELETES]}" != "none" ]]; then
             return 0
         fi
     done
@@ -123,7 +126,10 @@ __validate_options() {
     local -A config=()
     local -a not_bisync=()
     local pair
+    local modes
     local failed=0
+
+    printf -v modes '%s, ' "${PAIR_SYNC_MODES[@]}"
 
     if (( ${#args_ref[@]} == 0 )); then
         log_error "Specify at least one pair (see 'rclonex sync --help')"
@@ -145,7 +151,7 @@ __validate_options() {
         fi
 
         if [[ -z "${config[SYNC_MODE]}" ]]; then
-            log_error "[$pair] SYNC_MODE is not set (push, pull, or bisync; see 'rclonex edit $pair')"
+            log_error "[$pair] SYNC_MODE is not set (${modes%, }; see 'rclonex edit $pair')"
             failed=1
             continue
         fi
@@ -177,6 +183,7 @@ __print_plan() {
     local -a pairs=("$@")
     local -a sides=()
     local -A config=()
+    local -A info=()
     local pair
     local mode
     local from
@@ -184,24 +191,26 @@ __print_plan() {
     local arrow
     local note
     local width_pair=0
+    local width_mode=0
     local width_from=0
     local index
 
     for pair in "${pairs[@]}"; do
         pair_load "$pair" config
+        pair_sync_mode_info "${config[SYNC_MODE]}" info
 
-        case "${config[SYNC_MODE]}" in
-            pull)
-                sides+=("${config[REMOTE]}" "${config[LOCAL]}")
-                ;;
-
-            *)
-                sides+=("${config[LOCAL]}" "${config[REMOTE]}")
-                ;;
-        esac
+        if [[ "${info[DIRECTION]}" == "pull" ]]; then
+            sides+=("${config[REMOTE]}" "${config[LOCAL]}")
+        else
+            sides+=("${config[LOCAL]}" "${config[REMOTE]}")
+        fi
 
         if (( ${#pair} > width_pair )); then
             width_pair=${#pair}
+        fi
+
+        if (( ${#config[SYNC_MODE]} > width_mode )); then
+            width_mode=${#config[SYNC_MODE]}
         fi
 
         index=$(( ${#sides[@]} - 2 ))
@@ -216,18 +225,28 @@ __print_plan() {
     for pair in "${pairs[@]}"; do
         pair_load "$pair" config
         mode="${config[SYNC_MODE]}"
+        pair_sync_mode_info "$mode" info
         from="${sides[index]}"
         to="${sides[index + 1]}"
         index=$(( index + 2 ))
         arrow="→"
-        note="  (deletes extra files on $to)"
+        note=""
 
-        if [[ "$mode" == "bisync" ]]; then
+        if [[ "${info[DIRECTION]}" == "both" ]]; then
             arrow="⇄"
-            note=""
         fi
 
-        printf '  %-*s  %-6s  %-*s  %s  %s%s\n' "$width_pair" "$pair" "$mode" "$width_from" "$from" "$arrow" "$to" "$note" >&2
+        case "${info[DELETES]}" in
+            dest)
+                note="  (deletes extra files on $to)"
+                ;;
+
+            source)
+                note="  (deletes moved files from $from)"
+                ;;
+        esac
+
+        printf '  %-*s  %-*s  %-*s  %s  %s%s\n' "$width_pair" "$pair" "$width_mode" "$mode" "$width_from" "$from" "$arrow" "$to" "$note" >&2
     done
 }
 
@@ -238,13 +257,16 @@ __sync_pair() {
     local pair="$2"
     local -n sync_options_ref="$options_name"
     local -A config=()
+    local -A info=()
     local -a rclone_args=()
     local name
     local mode
+    local arrow="→"
     local status=0
 
     pair_load "$pair" config || return 1
     mode="${config[SYNC_MODE]}"
+    pair_sync_mode_info "$mode" info || return 1
     name="$(rclone_remote_name "${config[REMOTE]}")"
 
     # Syncing through a mount would sync the remote with itself (D13).
@@ -274,7 +296,8 @@ __sync_pair() {
         return 1
     fi
 
-    if [[ "$mode" != "pull" && ! -d "${config[LOCAL]}" ]]; then
+    # A pull-direction run creates a missing LOCAL.
+    if [[ "${info[DIRECTION]}" != "pull" && ! -d "${config[LOCAL]}" ]]; then
         log_error "[$pair] LOCAL ${config[LOCAL]} is not a directory"
 
         return 1
@@ -282,11 +305,11 @@ __sync_pair() {
 
     rclone_sync_args config "${sync_options_ref[DRY_RUN]}" "${sync_options_ref[RESYNC]}" rclone_args || return 1
 
-    if [[ "$mode" == "bisync" ]]; then
-        log_info "[$pair] $mode ${rclone_args[1]} ⇄ ${rclone_args[2]}"
-    else
-        log_info "[$pair] $mode ${rclone_args[1]} → ${rclone_args[2]}"
+    if [[ "${info[DIRECTION]}" == "both" ]]; then
+        arrow="⇄"
     fi
+
+    log_info "[$pair] $mode ${rclone_args[1]} $arrow ${rclone_args[2]}"
 
     status=0
     rclone "${rclone_args[@]}" || status=$?
