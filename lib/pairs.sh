@@ -36,6 +36,9 @@ declare -gra PAIR_GLOBAL_KEYS=(
 # Keys holding paths: a leading ~/ or $HOME/ is expanded to $HOME/.
 declare -gra __PAIR_PATH_KEYS=(LOCAL FILTER_FROM MOUNT_CACHE_DIR)
 
+# Every SYNC_MODE value, in the order help and prompts list them.
+declare -gra PAIR_SYNC_MODES=(push pull bisync copy-push copy-pull move-push move-pull)
+
 ##
 # pair_config_dir
 #
@@ -303,12 +306,15 @@ pair_expand_path() {
 # Returns:
 #   1 when the value is invalid or the key is unknown.
 #
+# shellcheck disable=SC2034 # mode_info is filled through a nameref
 pair_validate_value() {
     local key="$1"
     local value="$2"
     local context="${3:-}"
     local reason=""
     local trimmed
+    local modes
+    local -A mode_info=()
 
     if [[ "$value" == *[[:cntrl:]]* ]]; then
         log_error "${context:+$context: }$key contains a control character (such as a tab)"
@@ -336,8 +342,9 @@ pair_validate_value() {
             ;;
 
         SYNC_MODE)
-            if [[ -n "$value" && "$value" != "push" && "$value" != "pull" && "$value" != "bisync" ]]; then
-                reason="must be push, pull, or bisync"
+            if [[ -n "$value" ]] && ! pair_sync_mode_info "$value" mode_info; then
+                printf -v modes '%s, ' "${PAIR_SYNC_MODES[@]}"
+                reason="must be one of: ${modes%, }"
             fi
             ;;
 
@@ -377,6 +384,59 @@ pair_validate_value() {
     log_error "${context:+$context: }$key $reason"
 
     return 1
+}
+
+##
+# pair_sync_mode_info <mode> <result_name>
+#
+# Describes a SYNC_MODE value. Sets these keys of the associative array:
+#   DIRECTION    push (LOCAL -> REMOTE), pull (REMOTE -> LOCAL), or both
+#                (bisync).
+#   DELETES      What rclone deletes besides overwriting changed files.
+#                dest: extra files on the destination. source: each moved
+#                file, where it was moved from. none: nothing.
+#
+# Parameters:
+#   mode           SYNC_MODE value.
+#   result_name    Name of the associative array that receives the keys.
+#
+# Returns:
+#   1 when the mode is empty or unknown; the array is left unchanged.
+#
+# shellcheck disable=SC2034,SC2153 # mode_info_ref writes keys to the caller's array
+pair_sync_mode_info() {
+    local mode="$1"
+    local -n mode_info_ref="$2"
+    local direction
+    local deletes
+
+    case "$mode" in
+        push | pull)
+            direction="$mode"
+            deletes=dest
+            ;;
+
+        bisync)
+            direction=both
+            deletes=none
+            ;;
+
+        copy-push | copy-pull)
+            direction="${mode#copy-}"
+            deletes=none
+            ;;
+
+        move-push | move-pull)
+            direction="${mode#move-}"
+            deletes=source
+            ;;
+
+        *)
+            return 1
+            ;;
+    esac
+
+    mode_info_ref=([DIRECTION]="$direction" [DELETES]="$deletes")
 }
 
 ##

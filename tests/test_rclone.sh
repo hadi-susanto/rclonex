@@ -173,6 +173,46 @@ test_mount_args_use_the_cache_settings_and_no_daemon() {
     assert_not_contains "${args[*]}" "--daemon"
 }
 
+test_sync_args_for_copy_and_move() {
+    local -A config=([REMOTE]="od:Docs" [LOCAL]="/data/docs" [SYNC_MODE]=copy-push [FILTER_FROM]="")
+    local -a args=()
+
+    use_lib rclone
+
+    rclone_sync_args config 0 0 args
+    assert_eq "copy /data/docs od:Docs" "${args[*]}"
+
+    config[SYNC_MODE]=copy-pull
+    rclone_sync_args config 0 0 args
+    assert_eq "copy od:Docs /data/docs" "${args[*]}"
+
+    config[SYNC_MODE]=move-push
+    rclone_sync_args config 0 0 args
+    assert_eq "move /data/docs od:Docs" "${args[*]}"
+
+    config[SYNC_MODE]=move-pull
+    rclone_sync_args config 0 0 args
+    assert_eq "move od:Docs /data/docs" "${args[*]}"
+}
+
+# shellcheck disable=SC2034 # config is read by name
+test_sync_args_for_move_keep_the_option_order_and_never_resync() {
+    local -A config=([REMOTE]="od:" [LOCAL]="/data/my docs" [SYNC_MODE]=move-pull [FILTER_FROM]="/f/my filters.txt")
+    local -a args=()
+
+    use_lib rclone
+
+    rclone_sync_args config 1 1 args
+
+    assert_eq "move|od:|/data/my docs|--filter-from|/f/my filters.txt|--dry-run" "$(IFS='|'; printf '%s' "${args[*]}")"
+
+    config[SYNC_MODE]=copy-push
+    config[FILTER_FROM]=""
+    rclone_sync_args config 0 1 args
+
+    assert_eq "copy /data/my docs od:" "${args[*]}"
+}
+
 main() {
     harness_main
 }
