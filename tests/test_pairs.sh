@@ -292,7 +292,7 @@ test_invalid_values_are_reported() {
     assert_status 1
     assert_contains "$RUN_STDERR" "REMOTE must be <remote>:<path>"
     assert_contains "$RUN_STDERR" "LOCAL must be an absolute path"
-    assert_contains "$RUN_STDERR" "SYNC_MODE must be push, pull, or bisync"
+    assert_contains "$RUN_STDERR" "SYNC_MODE must be one of: push, pull, bisync,"
     assert_contains "$RUN_STDERR" "MOUNT_CACHE_MODE must be off"
     assert_contains "$RUN_STDERR" "MOUNT_CACHE_MAX_SIZE must be a size"
     assert_contains "$RUN_STDERR" "MOUNT_CACHE_MAX_AGE must be a duration"
@@ -568,6 +568,56 @@ test_library_never_sources_or_evals_config() {
     found="$(grep -nE '(^|[[:space:];])(source|\.|eval)[[:space:]]' "$RCLONEX_REPO_DIR/lib/pairs.sh" | grep -v 'source "\$RCLONEX_LIB/log.sh"' || true)"
 
     assert_eq "" "$found" "pairs.sh must not source or eval anything but its libraries"
+}
+
+test_every_sync_mode_validates_and_others_are_listed() {
+    local mode
+
+    use_lib pairs
+
+    for mode in "${PAIR_SYNC_MODES[@]}"; do
+        run_cmd pair_validate_value SYNC_MODE "$mode"
+        assert_status 0
+    done
+
+    for mode in copy move copy-both Push; do
+        run_cmd pair_validate_value SYNC_MODE "$mode"
+        assert_status 1
+        assert_contains "$RUN_STDERR" "SYNC_MODE must be one of: push, pull, bisync, copy-push, copy-pull, move-push, move-pull"
+    done
+}
+
+test_sync_mode_info_describes_every_mode() {
+    local -A info=()
+    local line
+    local mode
+
+    use_lib pairs
+
+    for line in push:push:dest pull:pull:dest bisync:both:none \
+        copy-push:push:none copy-pull:pull:none move-push:push:source move-pull:pull:source; do
+        mode="${line%%:*}"
+        pair_sync_mode_info "$mode" info
+        assert_eq "$line" "$mode:${info[DIRECTION]}:${info[DELETES]}"
+    done
+
+    assert_eq 7 "${#PAIR_SYNC_MODES[@]}"
+}
+
+# shellcheck disable=SC2034 # info is read by name through run_cmd
+test_sync_mode_info_fails_for_empty_or_unknown_mode() {
+    local -A info=([DIRECTION]=kept)
+
+    use_lib pairs
+
+    run_cmd pair_sync_mode_info "" info
+    assert_status 1
+
+    run_cmd pair_sync_mode_info copy info
+    assert_status 1
+
+    pair_sync_mode_info mirror info || true
+    assert_eq kept "${info[DIRECTION]}"
 }
 
 main() {
