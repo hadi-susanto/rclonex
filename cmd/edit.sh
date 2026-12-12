@@ -9,11 +9,15 @@ source "$RCLONEX_LIB/pairs.sh"
 source "$RCLONEX_LIB/systemd.sh"
 # shellcheck source=lib/prompt.sh
 source "$RCLONEX_LIB/prompt.sh"
+# shellcheck source=cmd/edit/interactive.sh
+source "$RCLONEX_CMD/edit/interactive.sh"
 
-# Temporary copy being edited; removed by the EXIT trap on every path.
+# The edited copy; removed by the EXIT trap on every path.
 __edit_tmp=""
 
-# shellcheck disable=SC2034 # namerefs write to the caller's arrays
+# --set KEY=VALUE and --unset KEY are stored as options[CHANGE:KEY]; an empty
+# value unsets the key.
+# shellcheck disable=SC2034,SC2153 # namerefs write to the caller's arrays; CHANGES is an option key
 __parse_args() {
     local options_name="$1"
     local args_name="$2"
@@ -21,14 +25,55 @@ __parse_args() {
 
     local -n options_ref="$options_name"
     local -n args_ref="$args_name"
+    local key
+    local value
 
     options_ref=(
         [HELP]=0
+        [GLOBAL]=0
+        [CHANGES]=0
     )
     args_ref=()
 
     while (( $# > 0 )); do
         case "$1" in
+            --set | --unset)
+                if (( $# < 2 )) || [[ -z "$2" || "$2" == -* ]]; then
+                    log_error "Option $1 requires a value"
+
+                    return 2
+                fi
+
+                if [[ "$1" == "--set" ]]; then
+                    if [[ "$2" != *=* ]]; then
+                        log_error "Option --set expects KEY=VALUE: $2"
+
+                        return 2
+                    fi
+
+                    key="${2%%=*}"
+                    value="${2#*=}"
+                else
+                    key="$2"
+                    value=""
+                fi
+
+                if [[ -n "${options_ref[CHANGE:$key]+set}" ]]; then
+                    log_error "$key is given more than once"
+
+                    return 2
+                fi
+
+                options_ref[CHANGE:$key]="$value"
+                options_ref[CHANGES]=$(( options_ref[CHANGES] + 1 ))
+                shift 2
+                ;;
+
+            -g | --global)
+                options_ref[GLOBAL]=1
+                shift
+                ;;
+
             -h | --help)
                 options_ref[HELP]=1
                 shift
@@ -54,62 +99,80 @@ __parse_args() {
     done
 }
 
-# shellcheck disable=SC2178 # args_ref is a nameref to the caller's array
+# shellcheck disable=SC2178 # namerefs to the caller's arrays
 __validate_options() {
+    local options_name="$1"
     local args_name="$2"
+    local -n options_ref="$options_name"
     local -n args_ref="$args_name"
 
-    if (( ${#args_ref[@]} != 1 )); then
-        log_error "Specify exactly one pair (see 'rclonex edit --help')"
+    if (( options_ref[GLOBAL] )); then
+        if (( ${#args_ref[@]} != 0 )); then
+            log_error "-g/--global edits rclonex.conf and takes no pair"
+
+            return 2
+        fi
+    elif (( ${#args_ref[@]} != 1 )); then
+        log_error "Specify exactly one pair, or --global (see 'rclonex edit --help')"
 
         return 2
-    fi
-
-    if ! pair_exists "${args_ref[0]}"; then
+    elif ! pair_exists "${args_ref[0]}"; then
         log_error "Unknown pair: ${args_ref[0]}"
 
         return 2
     fi
 
-    if [[ ! -t 0 || ! -t 1 ]]; then
-        log_error "edit needs a terminal for the editor"
+    if (( options_ref[CHANGES] )); then
+        __validate_changes "$options_name" || return 2
+
+        return 0
+    fi
+
+    if [[ ! -t 0 ]]; then
+        log_error "edit needs a terminal to ask; use --set KEY=VALUE or --unset KEY without one"
 
         return 2
     fi
 }
 
-# Fills editor_name with the editor command: $VISUAL, then $EDITOR, then nano,
-# then vi, using the first one whose program exists.
-# shellcheck disable=SC2034 # editor_ref writes to the caller's array
-__find_editor() {
-    local editor_name="$1"
-    local -n editor_ref="$editor_name"
-    local candidate
-    local -a words=()
+# Checks each --set/--unset: an allowed key, not a required key being
+# unset, and a valid value.
+__validate_changes() {
+    local options_name="$1"
+    local -n changes_options_ref="$options_name"
+    local -a allowed=("${PAIR_KEYS[@]}")
+    local option
+    local key
+    local value
 
-    for candidate in "${VISUAL:-}" "${EDITOR:-}" nano vi; do
-        if [[ -z "$candidate" ]]; then
+    if (( changes_options_ref[GLOBAL] )); then
+        allowed=("${PAIR_GLOBAL_KEYS[@]}")
+    fi
+
+    for option in "${!changes_options_ref[@]}"; do
+        if [[ "$option" != CHANGE:* ]]; then
             continue
         fi
 
-        # VISUAL/EDITOR may hold arguments (code --wait); this is the one
-        # place a user string is split into words, on whitespace only.
-        read -r -a words <<< "$candidate"
+        key="${option#CHANGE:}"
+        value="${changes_options_ref[$option]}"
 
-        if (( ${#words[@]} > 0 )) && command -v -- "${words[0]}" >/dev/null 2>&1; then
-            editor_ref=("${words[@]}")
+        if [[ " ${allowed[*]} " != *" $key "* ]]; then
+            log_error "Unknown key: $key (allowed: ${allowed[*]})"
 
-            return 0
+            return 1
         fi
+
+        if [[ "$key" == "SYNC_MODE" && "$value" == "none" ]]; then
+            continue
+        fi
+
+        pair_validate_input "$key" "$value" || return 1
     done
-
-    log_error "No editor found: set VISUAL or EDITOR"
-
-    return 1
 }
 
-# Returns 0 when the edited copy turns a pair that has a unit into a sync
-# pair (D15): its service would then refuse to mount it on every start.
+# Returns 0 when a change turns a pair that has a unit into a sync pair
+# (D15): its service would then refuse to mount it on every start.
 __adds_sync_mode_with_unit() {
     local pair="$1"
     local old_mode="$2"
@@ -121,22 +184,130 @@ __adds_sync_mode_with_unit() {
     [[ -z "$old_mode" && -n "$new_mode" ]] && [[ -e "$unit" || -L "$unit" ]]
 }
 
+__refuse_sync_mode_with_unit() {
+    local pair="$1"
+
+    log_error "[$pair] has a service; a sync pair cannot be mounted. Run 'rclonex service disable $pair' before adding SYNC_MODE"
+}
+
+# Validates the edited copy. For a pair, old_mode is its SYNC_MODE before the
+# edit (for the D15 guard); pair is empty for rclonex.conf.
+__copy_valid() {
+    local copy="$1"
+    local pair="$2"
+    local old_mode="$3"
+    local -A config=()
+
+    if [[ -z "$pair" ]]; then
+        pair_global_valid "$copy"
+
+        return $?
+    fi
+
+    pair_load_file "$copy" "$pair" config || return 1
+
+    if __adds_sync_mode_with_unit "$pair" "$old_mode" "${config[SYNC_MODE]}"; then
+        __refuse_sync_mode_with_unit "$pair"
+
+        return 1
+    fi
+}
+
+# Fills changes_name from the --set/--unset options and checks them against
+# the pair's kind. Returns 2 on a usage error.
+# shellcheck disable=SC2034 # set_changes_ref writes to the caller's array
+__changes_from_options() {
+    local options_name="$1"
+    local changes_name="$2"
+    local pair="$3"
+    local -n set_options_ref="$options_name"
+    local -n set_changes_ref="$changes_name"
+    local -n set_current_ref="$4"
+    local option
+    local key
+    local new_mode
+
+    set_changes_ref=()
+
+    for option in "${!set_options_ref[@]}"; do
+        if [[ "$option" == CHANGE:* ]]; then
+            set_changes_ref[${option#CHANGE:}]="${set_options_ref[$option]}"
+        fi
+    done
+
+    if [[ "${set_changes_ref[SYNC_MODE]:-}" == "none" ]]; then
+        set_changes_ref[SYNC_MODE]=""
+    fi
+
+    # A value equal to the current one is no change, so the line keeps its
+    # quoting.
+    for key in "${!set_changes_ref[@]}"; do
+        if [[ "${set_changes_ref[$key]}" == "${set_current_ref[$key]:-}" ]]; then
+            unset "set_changes_ref[$key]"
+        fi
+    done
+
+    if [[ -z "$pair" ]]; then
+        return 0
+    fi
+
+    new_mode="${set_current_ref[SYNC_MODE]:-}"
+
+    if [[ -n "${set_changes_ref[SYNC_MODE]+set}" ]]; then
+        new_mode="${set_changes_ref[SYNC_MODE]}"
+    fi
+
+    if [[ -z "$new_mode" ]]; then
+        return 0
+    fi
+
+    for key in "${PAIR_MOUNT_KEYS[@]}"; do
+        if [[ -n "${set_changes_ref[$key]:-}" ]]; then
+            log_error "[$pair] $key only applies to mount pairs; this pair has SYNC_MODE=$new_mode"
+
+            return 2
+        fi
+    done
+}
+
+# Warns about every pair whose running service still uses the old defaults
+# (D45).
+__warn_active_services() {
+    local -a pairs=()
+    local -a active=()
+    local pair
+
+    pair_list pairs
+
+    for pair in "${pairs[@]}"; do
+        if unit_is_active "$pair"; then
+            active+=("$pair")
+        fi
+    done
+
+    if (( ${#active[@]} > 0 )); then
+        log_warn "Running services keep the old settings until restarted: ${active[*]} (run 'rclonex service restart <pair>' for each)"
+    fi
+}
+
 __cleanup() {
     if [[ -n "$__edit_tmp" ]]; then
         rm -f -- "$__edit_tmp"
     fi
 }
 
-# shellcheck disable=SC2034 # args and config are used through namerefs
+# shellcheck disable=SC2034 # arrays are used through namerefs
 main() {
     local -A options=()
     local -a args=()
-    local -a editor=()
-    local -A config=()
-    local -A old_config=()
-    local old_mode=""
-    local pair
+    local -A current=()
+    local -A answers=()
+    local -A changes=()
+    local pair=""
     local file
+    local name
+    local keys_name=PAIR_KEYS
+    local key
     local status
 
     __parse_args options args "$@" || return $?
@@ -147,56 +318,78 @@ main() {
 
     __validate_options options args || return $?
 
-    pair="${args[0]}"
-    file="$(pair_file "$pair")"
-    __find_editor editor || return 1
+    if (( options[GLOBAL] )); then
+        file="$(pair_global_file)"
+        name="rclonex.conf"
+        keys_name=PAIR_GLOBAL_KEYS
 
-    if ! __edit_tmp="$(mktemp "${file%/*}/.$pair.conf.edit.XXXXXX")"; then
+        # A missing rclonex.conf is created from the commented template (D44).
+        pair_global_create || return 1
+    else
+        pair="${args[0]}"
+        file="$(pair_file "$pair")"
+        name="pair $pair"
+    fi
+
+    if ! __edit_tmp="$(mktemp "${file%/*}/.${file##*/}.edit.XXXXXX")"; then
         log_error "Cannot create a temporary copy next to $file"
 
         return 1
     fi
 
-    if ! cp -p -- "$file" "$__edit_tmp"; then
-        log_error "Cannot copy $file"
+    if ! pair_read_values "$file" current "$keys_name"; then
+        log_error "Fix $file by hand, then run 'rclonex check${pair:+ $pair}'"
 
         return 1
     fi
 
-    if pair_load "$pair" old_config 2>/dev/null; then
-        old_mode="${old_config[SYNC_MODE]}"
-    fi
+    if (( options[CHANGES] )); then
+        __changes_from_options options changes "$pair" current || return $?
+    else
+        for key in "${!current[@]}"; do
+            answers[$key]="${current[$key]}"
+        done
 
-    while true; do
         status=0
-        "${editor[@]}" "$__edit_tmp" || status=$?
+
+        if [[ -n "$pair" ]]; then
+            __ask_pair "$pair" answers || status=$?
+        else
+            __ask_global answers || status=$?
+        fi
 
         if (( status != 0 )); then
-            log_error "Editor exited with status $status; $file is unchanged"
+            log_warn "Cancelled; nothing was changed"
 
             return 1
         fi
 
-        if cmp -s -- "$file" "$__edit_tmp"; then
+        if ! __diff_answers current answers changes "$keys_name"; then
             log_info "No changes"
 
             return 0
         fi
 
-        if pair_load_file "$__edit_tmp" "$pair" config; then
-            if ! __adds_sync_mode_with_unit "$pair" "$old_mode" "${config[SYNC_MODE]}"; then
-                break
-            fi
-
-            log_error "[$pair] has a service; a sync pair cannot be mounted. Run 'rclonex service disable $pair' before adding SYNC_MODE"
-        fi
-
-        if ! ask_confirm "The pair is invalid. Edit again?" 1; then
-            log_warn "Changes discarded; $file is unchanged"
+        if ! ask_confirm "Save these changes to $name?" 1; then
+            log_warn "Changes discarded; nothing was changed"
 
             return 1
         fi
-    done
+    fi
+
+    pair_apply_changes "$file" "$__edit_tmp" changes "$keys_name" || return 1
+
+    if cmp -s -- "$file" "$__edit_tmp"; then
+        log_info "No changes"
+
+        return 0
+    fi
+
+    if ! __copy_valid "$__edit_tmp" "$pair" "${current[SYNC_MODE]:-}"; then
+        log_error "Nothing was changed"
+
+        return 1
+    fi
 
     if ! mv -f -- "$__edit_tmp" "$file"; then
         log_error "Cannot save $file"
@@ -205,9 +398,11 @@ main() {
     fi
 
     __edit_tmp=""
-    log_success "Saved pair $pair"
+    log_success "Saved $name"
 
-    if unit_is_active "$pair"; then
+    if [[ -z "$pair" ]]; then
+        __warn_active_services
+    elif unit_is_active "$pair"; then
         log_warn "[$pair] its service is running; run 'rclonex service restart $pair' to apply the change"
     fi
 }

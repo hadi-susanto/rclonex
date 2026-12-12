@@ -1,7 +1,9 @@
 # Command Development Guidelines
 
 This directory contains the rclonex command scripts: the router `main.sh` and
-one dedicated script per command (`list.sh`, `sync.sh`, `service.sh`, ...).
+one dedicated script per command (`list.sh`, `sync.sh`, `service.sh`, ...). A
+large command may split its private helpers into part files under
+`cmd/<command>/` (see Command Parts).
 
 The root `AGENTS.md` rules apply here too. This file adds the rules specific to
 command scripts.
@@ -330,6 +332,34 @@ Command-specific helpers use the `__` prefix (`__parse_args`,
 `__validate_options`, `__render_table`). Keep a helper in the command file
 when it only organizes that command. Move it to `lib/` as soon as a second
 command needs it, instead of copying it.
+
+## Command Parts
+
+When a command script grows past what reads comfortably (around 500 lines)
+and has separate modes, it may move each mode's helpers into a part file
+under a folder named after the command, for example
+`cmd/edit/interactive.sh` for `cmd/edit.sh`.
+
+* The command script stays the entry point. It keeps `__parse_args`,
+  `__validate_options`, `main`, and the flow every mode shares. There is no
+  separate "shared" part.
+* A part is sourced only by its own command, right after the libraries:
+
+  ```bash
+  # shellcheck source=cmd/edit/interactive.sh
+  source "$RCLONEX_CMD/edit/interactive.sh"
+  ```
+
+* A part starts with `#!/usr/bin/env bash` (for tools) and a comment naming
+  its command and what it relies on from it. It has no strict mode, sources
+  nothing, and holds only function definitions: no top-level code, no
+  globals, no `trap`.
+* Its functions keep the `__` prefix and take their inputs as parameters. A
+  part may call helpers its command defines, but never reads or writes the
+  command's globals.
+* A part is never shared between commands. Code a second command needs goes
+  to `lib/`. The router never runs a part, because it only runs the commands
+  it lists.
 
 ## Return Codes
 

@@ -73,6 +73,9 @@ Every test gets a fresh sandbox (`$SANDBOX`), created before it starts:
   `RCLONEX_UNIT_DIR=$HOME/.config/systemd/user`.
 - `NO_COLOR`, `FORCE_COLOR`, `RCLONEX_BIN_DIR`, `VISUAL`,
   `EDITOR`, and `RCLONEX_ROOT`/`RCLONEX_CMD`/`RCLONEX_LIB` unset.
+- `TERM=xterm`, so readline draws long prompts the same way in every
+  terminal and in CI (with `TERM` unset or `dumb` it cuts the start of a
+  prompt wider than the line).
 - `$SANDBOX/bin` first on `PATH`, linking `tests/mocks/mock` as `rclone`,
   `systemctl`, `fusermount3`, `fusermount`, `loginctl`, and `mountpoint`.
   `mountpoint` answers 1 (not mounted) unless a test changes it.

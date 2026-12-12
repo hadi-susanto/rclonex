@@ -16,6 +16,7 @@ __parse_args() {
 
     local -n options_ref="$options_name"
     local -n args_ref="$args_name"
+    local key
 
     options_ref=(
         [HELP]=0
@@ -23,12 +24,18 @@ __parse_args() {
         [LOCAL]=""
         [SYNC_MODE]=""
         [FILTER_FROM]=""
+        [MOUNT_VOL_NAME]=""
+        [MOUNT_CACHE_MODE]=""
+        [MOUNT_CACHE_DIR]=""
+        [MOUNT_CACHE_MAX_SIZE]=""
+        [MOUNT_CACHE_MAX_AGE]=""
     )
     args_ref=()
 
     while (( $# > 0 )); do
         case "$1" in
-            -r | --remote | -l | --local | -s | --sync-mode | -f | --filter-from)
+            -r | --remote | -l | --local | -s | --sync-mode | -f | --filter-from | \
+                --vol-name | --cache-mode | --cache-dir | --cache-max-size | --cache-max-age)
                 if (( $# < 2 )) || [[ -z "$2" || "$2" == -* ]]; then
                     log_error "Option $1 requires a value"
 
@@ -37,22 +44,43 @@ __parse_args() {
 
                 case "$1" in
                     -r | --remote)
-                        options_ref[REMOTE]="$2"
+                        key=REMOTE
                         ;;
 
                     -l | --local)
-                        options_ref[LOCAL]="$2"
+                        key=LOCAL
                         ;;
 
                     -s | --sync-mode)
-                        options_ref[SYNC_MODE]="$2"
+                        key=SYNC_MODE
                         ;;
 
                     -f | --filter-from)
-                        options_ref[FILTER_FROM]="$2"
+                        key=FILTER_FROM
+                        ;;
+
+                    --vol-name)
+                        key=MOUNT_VOL_NAME
+                        ;;
+
+                    --cache-mode)
+                        key=MOUNT_CACHE_MODE
+                        ;;
+
+                    --cache-dir)
+                        key=MOUNT_CACHE_DIR
+                        ;;
+
+                    --cache-max-size)
+                        key=MOUNT_CACHE_MAX_SIZE
+                        ;;
+
+                    --cache-max-age)
+                        key=MOUNT_CACHE_MAX_AGE
                         ;;
                 esac
 
+                options_ref["$key"]="$2"
                 shift 2
                 ;;
 
@@ -81,6 +109,21 @@ __parse_args() {
     done
 }
 
+# Returns 0 when any mount flag was given.
+__has_mount_flags() {
+    local options_name="$1"
+    local -n mount_options_ref="$options_name"
+    local key
+
+    for key in "${PAIR_MOUNT_KEYS[@]}"; do
+        if [[ -n "${mount_options_ref[$key]}" ]]; then
+            return 0
+        fi
+    done
+
+    return 1
+}
+
 # shellcheck disable=SC2178 # namerefs to the caller's arrays
 __validate_options() {
     local options_name="$1"
@@ -101,7 +144,7 @@ __validate_options() {
         return 2
     fi
 
-    for key in REMOTE LOCAL SYNC_MODE FILTER_FROM; do
+    for key in REMOTE LOCAL SYNC_MODE FILTER_FROM "${PAIR_MOUNT_KEYS[@]}"; do
         if [[ -z "${options_ref[$key]}" ]]; then
             continue
         fi
@@ -111,8 +154,14 @@ __validate_options() {
             continue
         fi
 
-        __validate_value "$key" "${options_ref[$key]}" || return 2
+        pair_validate_input "$key" "${options_ref[$key]}" || return 2
     done
+
+    if __has_mount_flags "$options_name" && [[ -n "${options_ref[SYNC_MODE]}" && "${options_ref[SYNC_MODE]}" != "none" ]]; then
+        log_error "Mount settings only apply to mount pairs: use --sync-mode none or leave it out"
+
+        return 2
+    fi
 
     if [[ -n "${options_ref[REMOTE]}" && -n "${options_ref[LOCAL]}" ]]; then
         return 0
@@ -125,43 +174,6 @@ __validate_options() {
     fi
 }
 
-# Validates a value as typed by the user (path keys are expanded first).
-__validate_value() {
-    local key="$1"
-    local value="$2"
-
-    if [[ "$key" == "LOCAL" || "$key" == "FILTER_FROM" ]]; then
-        value="$(pair_expand_path "$value")"
-    fi
-
-    pair_validate_value "$key" "$value"
-}
-
-# Asks for a value until it validates. Returns 1 when the user cancels.
-# shellcheck disable=SC2034 # ask_value_ref writes to the caller's variable
-__ask_value() {
-    local key="$1"
-    local prompt="$2"
-    local result_name="$3"
-    local -n ask_value_ref="$result_name"
-    local answer
-
-    while true; do
-        answer=""
-        ask_text "$prompt" "" answer || return $?
-
-        if [[ -n "$answer" ]] && __validate_value "$key" "$answer"; then
-            ask_value_ref="$answer"
-
-            return 0
-        fi
-
-        if [[ -z "$answer" ]]; then
-            log_warn "$key is required"
-        fi
-    done
-}
-
 # Fills missing values by prompting. Only runs on a terminal.
 __prompt_missing() {
     local options_name="$1"
@@ -169,18 +181,72 @@ __prompt_missing() {
     local value=""
 
     if [[ -z "${prompt_options_ref[REMOTE]}" ]]; then
-        __ask_value REMOTE "Remote (name:path, e.g. onedrive:Documents)" value || return $?
+        ask_valid_text "$(pair_key_prompt REMOTE)" "" value pair_validate_input REMOTE || return $?
         prompt_options_ref[REMOTE]="$value"
     fi
 
     if [[ -z "${prompt_options_ref[LOCAL]}" ]]; then
-        __ask_value LOCAL "Local directory (absolute, ~/ allowed)" value || return $?
+        ask_valid_text "$(pair_key_prompt LOCAL)" "" value pair_validate_input LOCAL || return $?
         prompt_options_ref[LOCAL]="$value"
     fi
 
     if [[ -z "${prompt_options_ref[SYNC_MODE]}" ]]; then
-        ask_choice "Sync mode (used by 'rclonex sync')" value none push pull bisync || return $?
+        value=""
+        ask_choice "$(pair_key_prompt SYNC_MODE)" value none push pull bisync || return $?
         prompt_options_ref[SYNC_MODE]="$value"
+    fi
+}
+
+# Asks for every mount setting, starting empty; an empty answer leaves the
+# key out of the file so it keeps following rclonex.conf (D41).
+# shellcheck disable=SC2034 # mount_prompt_ref writes to the caller's array
+__prompt_mount_settings() {
+    local options_name="$1"
+    local -n mount_prompt_ref="$options_name"
+    local -A defaults=()
+    local -A sources=()
+    local key
+    local label
+    local value
+
+    if ! pair_defaults defaults sources; then
+        log_warn "rclonex.conf is invalid; showing built-in defaults"
+    fi
+
+    for key in "${PAIR_MOUNT_KEYS[@]}"; do
+        label="$(pair_key_prompt "$key" "${defaults[$key]}" "${sources[$key]}")"
+
+        if [[ "$key" == "MOUNT_CACHE_MODE" ]]; then
+            value="default"
+            ask_choice "$label" value default off minimal writes full || return $?
+
+            if [[ "$value" == "default" ]]; then
+                value=""
+            fi
+        else
+            value=""
+            ask_valid_text "$label" "" value pair_validate_input "$key" || return $?
+        fi
+
+        mount_prompt_ref["$key"]="$value"
+    done
+}
+
+# Prompts on a terminal: missing values, then (for a mount pair given no
+# mount flags) the optional mount settings.
+__prompt_all() {
+    local options_name="$1"
+    local mount_flags="$2"
+    local -n all_options_ref="$options_name"
+
+    __prompt_missing "$options_name" || return $?
+
+    if (( mount_flags )) || [[ "${all_options_ref[SYNC_MODE]}" != "none" ]]; then
+        return 0
+    fi
+
+    if ask_confirm "Customize mount settings?" 0; then
+        __prompt_mount_settings "$options_name" || return $?
     fi
 }
 
@@ -193,6 +259,8 @@ main() {
     local file
     local local_dir
     local filter_file
+    local mount_flags=0
+    local key
     local status
 
     __parse_args options args "$@" || return $?
@@ -211,9 +279,15 @@ main() {
         return 1
     fi
 
+    # A mount flag makes a mount pair, so the sync mode is not asked (D40).
+    if __has_mount_flags options; then
+        mount_flags=1
+        options[SYNC_MODE]="none"
+    fi
+
     if [[ -t 0 ]]; then
         status=0
-        __prompt_missing options || status=$?
+        __prompt_all options "$mount_flags" || status=$?
 
         if (( status != 0 )); then
             log_warn "Cancelled; nothing was written"
@@ -226,12 +300,9 @@ main() {
         options[SYNC_MODE]=""
     fi
 
-    config=(
-        [REMOTE]="${options[REMOTE]}"
-        [LOCAL]="${options[LOCAL]}"
-        [SYNC_MODE]="${options[SYNC_MODE]}"
-        [FILTER_FROM]="${options[FILTER_FROM]}"
-    )
+    for key in "${PAIR_KEYS[@]}"; do
+        config[$key]="${options[$key]}"
+    done
 
     file="$(pair_write "$pair" config)" || return 1
     log_success "Added pair $pair ($file)"

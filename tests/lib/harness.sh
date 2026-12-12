@@ -540,6 +540,11 @@ __harness_enter_sandbox() {
     unset NO_COLOR FORCE_COLOR RCLONEX_BIN_DIR VISUAL EDITOR
     unset RCLONEX_ROOT RCLONEX_CMD RCLONEX_LIB
 
+    # run_tty's terminal has no size, so readline takes the width from TERM.
+    # With TERM unset or dumb (as in CI) it scrolls a prompt wider than the
+    # line and cuts its start ("<...rclone, built-in):"), so pin a real one.
+    export TERM=xterm
+
     mkdir -p -- "$HOME" "$SANDBOX/bin" "$MOCK_STATE"
     : > "$MOCK_LOG"
 

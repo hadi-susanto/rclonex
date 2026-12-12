@@ -270,6 +270,26 @@ test_mount_keys_on_a_sync_pair_warn() {
     assert_contains "$RUN_STDOUT" "WARN  docs: MOUNT_CACHE_MODE MOUNT_CACHE_MAX_AGE have no effect on a sync pair"
 }
 
+test_sync_pair_with_a_unit_fails() {
+    __healthy
+    __unit docs "$RCLONEX_REPO_DIR/rclonex"
+
+    rclonex_run check docs --offline
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "FAIL  docs: sync pair has a service, which cannot mount it (run 'rclonex service disable docs', or 'rclonex edit docs --unset SYNC_MODE')"
+}
+
+test_sync_pair_with_an_unmanaged_unit_does_not_fail() {
+    __healthy
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '[Unit]\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.service"
+
+    rclonex_run check docs --offline
+
+    assert_not_contains "$RUN_STDOUT" "sync pair has a service"
+}
+
 test_global_mount_defaults_do_not_warn() {
     __healthy
     printf 'MOUNT_CACHE_MODE=minimal\n' > "$RCLONEX_CONFIG_DIR/rclonex.conf"

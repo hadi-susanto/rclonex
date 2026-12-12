@@ -174,11 +174,25 @@ __check_sync_pair_keys() {
     fi
 }
 
+# Fails a sync pair that has a managed unit (D15): its service cannot mount
+# it. A hand edit that adds SYNC_MODE leaves the pair in this state.
+__check_sync_pair_unit() {
+    local counts_name="$1"
+    local pair="$2"
+    local unit
+
+    unit="$(unit_path "$pair")"
+
+    if [[ -f "$unit" && ! -L "$unit" ]] && unit_is_managed "$unit"; then
+        __report "$counts_name" FAIL "$pair: sync pair has a service, which cannot mount it (run 'rclonex service disable $pair', or 'rclonex edit $pair --unset SYNC_MODE')"
+    fi
+}
+
 __check_global() {
     local counts_name="$1"
     local file
 
-    file="$(pair_config_dir)/rclonex.conf"
+    file="$(pair_global_file)"
 
     if [[ ! -e "$file" ]]; then
         return 0
@@ -305,6 +319,7 @@ __check_pair() {
         __report "$counts_name" INFO "$pair: sync mode: none (mount pair)"
     else
         __check_sync_pair_keys "$counts_name" "$pair"
+        __check_sync_pair_unit "$counts_name" "$pair"
     fi
 
     if [[ "$mount_state" == "mounted" ]]; then

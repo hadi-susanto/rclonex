@@ -194,8 +194,11 @@ rclone_sync_args() {
 #
 # Builds the rclone arguments that mount one loaded pair:
 #   mount REMOTE LOCAL --vfs-cache-mode M --cache-dir D
-#         --vfs-cache-max-size S --vfs-cache-max-age A [--filter-from F]
-# The caller adds --daemon for a background mount.
+#         --vfs-cache-max-size S --vfs-cache-max-age A
+#         [--volname V --devname V] [--filter-from F]
+# MOUNT_VOL_NAME sets both names: --devname shows in the mount table on
+# Linux, --volname only works on macOS and Windows. The caller adds --daemon
+# for a background mount.
 #
 # Parameters:
 #   config_name    Name of the associative array filled by pair_load.
@@ -215,6 +218,13 @@ rclone_mount_args() {
         --vfs-cache-max-size "${mount_config_ref[MOUNT_CACHE_MAX_SIZE]}"
         --vfs-cache-max-age "${mount_config_ref[MOUNT_CACHE_MAX_AGE]}"
     )
+
+    if [[ -n "${mount_config_ref[MOUNT_VOL_NAME]:-}" ]]; then
+        mount_args_ref+=(
+            --volname "${mount_config_ref[MOUNT_VOL_NAME]}"
+            --devname "${mount_config_ref[MOUNT_VOL_NAME]}"
+        )
+    fi
 
     if [[ -n "${mount_config_ref[FILTER_FROM]:-}" ]]; then
         mount_args_ref+=(--filter-from "${mount_config_ref[FILTER_FROM]}")

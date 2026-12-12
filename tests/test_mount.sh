@@ -52,6 +52,16 @@ test_filter_from_is_passed() {
     assert_contains "$(mock_calls rclone)" "--filter-from /data/my\\ filters.txt --daemon"
 }
 
+test_vol_name_sets_volume_and_device_name() {
+    __pair photos $'MOUNT_VOL_NAME="My Photos"\n'
+    mock_then rclone.mount mountpoint 0
+
+    rclonex_run mount photos
+
+    assert_status 0
+    assert_contains "$(mock_calls rclone)" "rclone $(__mount_args photos) --volname My\\ Photos --devname My\\ Photos --daemon"
+}
+
 test_foreground_execs_rclone_keeping_the_pid() {
     __pair photos
 

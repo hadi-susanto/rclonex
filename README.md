@@ -161,6 +161,7 @@ SYNC_MODE="bisync"
 | `LOCAL` | yes | Absolute local directory (the sync side or the mount point). Not `/` and not your home directory itself. |
 | `SYNC_MODE` | sync pairs | `push`, `pull`, or `bisync`. Leave it out for a mount pair. |
 | `FILTER_FROM` | no | rclone filter file, passed as `--filter-from` to sync and mount |
+| `MOUNT_VOL_NAME` | no | Name of the mount, passed as `--volname` and `--devname` (see below) |
 | `MOUNT_CACHE_MODE` | no | `off`, `minimal`, `writes`, or `full` (default `writes`) |
 | `MOUNT_CACHE_DIR` | no | Default `~/.cache/rclone` |
 | `MOUNT_CACHE_MAX_SIZE` | no | Default `1G` (rclone size syntax) |
@@ -174,10 +175,20 @@ and `service` use it, and `sync` refuses it. `MOUNT_*` keys only apply to
 mount pairs. To keep an offline copy and a mount of the same remote, define
 two pairs with different `LOCAL` directories.
 
+### Naming a mount
+
+`MOUNT_VOL_NAME` gives the mount a name instead of rclone's default
+`remote:path`. On Linux only the device name (`--devname`) has an effect: it
+is what `df`, `findmnt`, and the mount table show. The volume name
+(`--volname`) only works on macOS and Windows. Linux file managers such as
+Nemo and Nautilus label a mount by its folder name, so to see "OneDrive"
+there, use a `LOCAL` such as `/media/OneDrive`.
+
 ### Defaults in `rclonex.conf`
 
 `rclonex.conf` uses the same format and accepts only `FILTER_FROM` and the
-`MOUNT_*` keys. A value in a pair file always wins over the default.
+`MOUNT_CACHE_*` keys. A value in a pair file always wins over the default.
+Change it with `rclonex edit --global`.
 
 ```ini
 # ~/.config/rclonex/rclonex.conf
@@ -210,24 +221,50 @@ active. New columns are only ever appended.
 rclonex add documents
 rclonex add documents -r onedrive:Documents -l ~/Documents -s bisync
 rclonex add photos --remote onedrive:Pictures --local ~/Photos --sync-mode none
+rclonex add photos -r onedrive:Pictures -l ~/Photos --vol-name Photos --cache-mode full
 ```
 
 Creates `pairs.d/<pair>.conf`. On a terminal it asks for anything missing;
 without one, `--remote` and `--local` are required. Options: `-r/--remote`,
 `-l/--local`, `-s/--sync-mode` (`push`, `pull`, `bisync`, or `none` for a
 mount pair), and `-f/--filter-from`. It never overwrites an existing pair.
-Set `MOUNT_*` keys with `edit`.
+
+Mount pairs also take `--vol-name`, `--cache-mode`, `--cache-dir`,
+`--cache-max-size`, and `--cache-max-age` (the `MOUNT_*` keys). They are
+refused together with `-s push|pull|bisync`, and without `-s` they make a
+mount pair. On a terminal, a mount pair added without them gets the question
+"Customize mount settings?"; an empty answer leaves that key out of the file,
+so it keeps following `rclonex.conf`.
 
 ### edit
 
 ```bash
-rclonex edit documents
+rclonex edit photos --set MOUNT_VOL_NAME=Photos --unset MOUNT_CACHE_MODE
+rclonex edit --global --set MOUNT_CACHE_MAX_SIZE=5G
 ```
 
-Opens a copy of the pair file in `$VISUAL`, `$EDITOR`, `nano`, or `vi`, and
-replaces the pair file only when the copy is valid. Otherwise you can edit
-again or discard the change. It warns when an active service needs a
-restart, and refuses to add `SYNC_MODE` to a pair that has a service.
+`rclonex edit <pair>` on its own asks for every key with its current value
+already typed in: Enter keeps it, editing changes it, and clearing the line
+unsets it, so it falls back to `rclonex.conf` or the built-in default. Mount
+settings are asked only for mount pairs, and choosing a sync mode removes
+them. It lists the changes and asks before saving.
+
+- `--set KEY=VALUE` and `--unset KEY` change keys without prompting, for
+  scripts (no terminal needed). `--set KEY=` with an empty value also unsets.
+- `-g`/`--global` edits `rclonex.conf` the same two ways. A missing file is
+  first created from a template that lists every key, commented out with its
+  default, so it changes nothing until you set a value.
+
+The file is replaced only when the result is valid, and comments and the
+order of the other lines are kept. `edit` refuses to add `SYNC_MODE` to a
+pair that has a service. A running service keeps the old settings until
+`rclonex service restart <pair>`; `edit --global` lists every pair whose
+service is running.
+
+There is no editor mode: to change comments or edit freely, open the file
+(`pairs.d/<pair>.conf` or `rclonex.conf`) in any editor, then run
+`rclonex check <pair>`. `check` reports a broken file, and a sync pair that
+still has a service.
 
 ### remove
 
@@ -305,7 +342,8 @@ A read-only health check that prints one `OK`, `WARN`, `FAIL`, `SKIP`, or
 `INFO` line per check. It covers rclone and its version, `fusermount3`, the
 config files, each pair's remote (configured and reachable; `--offline` skips
 the network), LOCAL, and `FILTER_FROM`, plus services: the user manager, each
-unit, orphan units, linger, and the manager's `PATH` and `RCLONE_CONFIG`.
+unit, orphan units, sync pairs that still have a service, linger, and the
+manager's `PATH` and `RCLONE_CONFIG`. Run it after editing a file by hand.
 It exits 1 when any check fails.
 
 ## Services
@@ -355,7 +393,6 @@ login before the network is up.
 | `RCLONEX_BIN_DIR` | Bin directory for `install.sh` (default `~/.local/bin`) |
 | `NO_COLOR` | Any non-empty value disables colors |
 | `FORCE_COLOR` | Any value other than `0` forces colors, unless `NO_COLOR` is set |
-| `VISUAL`, `EDITOR` | Editor for `rclonex edit` (then `nano`, then `vi`) |
 
 ## License
 

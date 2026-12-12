@@ -68,7 +68,7 @@ Commands:
   list                List pairs
   add <pair>          Create a pair
   remove <pair>       Delete a pair file
-  edit <pair>         Edit a pair file in your editor
+  edit <pair>         Change a pair (or --global defaults) interactively
   sync <pair>...      Sync pairs (push, pull, or bisync)
   mount <pair>        Mount a mount pair (in the background by default)
   unmount <pair>      Unmount a pair
@@ -131,11 +131,12 @@ EOF
 
 __help_add() {
     cat <<'EOF'
-Usage: rclonex add <pair> [-r R] [-l L] [-s M] [-f F]
+Usage: rclonex add <pair> [-r R] [-l L] [-s M] [-f F] [mount options]
 
 Creates pairs.d/<pair>.conf. Missing values are asked for on a terminal;
 without one, --remote and --local are required. An existing pair is never
-overwritten. Mount settings (MOUNT_*) are changed with 'rclonex edit'.
+overwritten. For a mount pair (sync mode none) on a terminal, it offers to
+set the mount options too; an empty answer keeps the default.
 
 Arguments:
   <pair>                 Letters, digits, _ and -, starting with a letter or digit
@@ -147,10 +148,17 @@ Options:
                          for on a terminal when not given)
   -f, --filter-from F    Absolute path (~/ allowed) of an rclone filter file
 
+Mount options (mount pairs only: no -s, or -s none):
+  --vol-name N           Volume and device name (MOUNT_VOL_NAME)
+  --cache-mode M         off, minimal, writes, or full (MOUNT_CACHE_MODE)
+  --cache-dir D          Absolute cache directory (MOUNT_CACHE_DIR)
+  --cache-max-size S     Cache size limit, such as 10G (MOUNT_CACHE_MAX_SIZE)
+  --cache-max-age A      Cache age limit, such as 720h (MOUNT_CACHE_MAX_AGE)
+
 Examples:
   rclonex add documents
-  rclonex add documents -r onedrive:Documents -l ~/Documents -s none
-  rclonex add documents --remote onedrive:Documents --local ~/Documents --sync-mode bisync
+  rclonex add documents -r onedrive:Documents -l ~/Documents -s bisync
+  rclonex add onedrive -r onedrive: -l /media/OneDrive --vol-name OneDrive --cache-mode full
 EOF
 }
 
@@ -278,10 +286,10 @@ Usage: rclonex check [<pair>] [--offline]
 Read-only health check. Prints one line per check (OK, WARN, FAIL, SKIP,
 INFO) and a summary on stderr: rclone and its version, fusermount3 and
 mountpoint, rclonex.conf, ignored files in pairs.d, and for each pair its
-file, remote (configured and reachable), LOCAL directory, and FILTER_FROM
-file. Then services: the systemd user manager, each rclonex unit (its
-command exists, orphan units), linger, and the manager's PATH and
-RCLONE_CONFIG.
+file, remote (configured and reachable), LOCAL directory, FILTER_FROM
+file, and whether a sync pair still has a service. Then services: the
+systemd user manager, each rclonex unit (its command exists, orphan units),
+linger, and the manager's PATH and RCLONE_CONFIG.
 
 Arguments:
   <pair>        Check only this pair and its unit (plus rclone, fuse, and
@@ -300,15 +308,33 @@ EOF
 
 __help_edit() {
     cat <<'EOF'
-Usage: rclonex edit <pair>
+Usage: rclonex edit <pair> [--set KEY=VALUE]... [--unset KEY]...
+       rclonex edit -g|--global [--set KEY=VALUE]... [--unset KEY]...
 
-Opens a copy of the pair file in $VISUAL, $EDITOR, nano, or vi. The pair
-file is replaced only when the edited copy is valid; otherwise you can edit
-again or discard the change. Needs a terminal.
+Without options, asks for every key with its current value filled in: Enter
+keeps it, editing changes it, and clearing the line unsets it (it then falls
+back to rclonex.conf or the built-in default). Mount settings are asked only
+for mount pairs; choosing a sync mode removes them. It shows the changes and
+asks before saving. Comments in the file are kept.
+
+The file is replaced only when the result is valid. After saving, a running
+service keeps the old settings until 'rclonex service restart <pair>'.
+
+To edit by hand, open ~/.config/rclonex/pairs.d/<pair>.conf (or
+rclonex.conf) in any editor, then run 'rclonex check <pair>'.
+
+Options:
+  --set KEY=VALUE        Set a key without prompting (no terminal needed);
+                         an empty VALUE unsets it. Repeatable.
+  --unset KEY            Remove a key so it falls back to its default.
+                         Repeatable.
+  -g, --global           Edit rclonex.conf, the defaults for every pair
+                         (FILTER_FROM and the MOUNT_CACHE_* keys)
 
 Examples:
   rclonex edit documents
-  EDITOR="code --wait" rclonex edit documents
+  rclonex edit photos --set MOUNT_VOL_NAME=Photos --unset MOUNT_CACHE_MODE
+  rclonex edit --global --set MOUNT_CACHE_MAX_SIZE=5G
 EOF
 }
 

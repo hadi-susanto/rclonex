@@ -57,12 +57,18 @@ test_every_readme_command_parses() {
 
     ln -s "$RCLONEX_REPO_DIR/rclonex" "$SANDBOX/bin/rclonex"
     mock_reply rclone.listremotes 0 $'onedrive:\n'
-    export EDITOR=true
-    unset VISUAL
 
+    # Each line runs without a terminal first. Only a line that then exits 2
+    # (it needs a terminal to ask) runs again on one, answering "y": input a
+    # command never reads makes script(1) wait 2 seconds before it exits.
     for line in "${lines[@]}"; do
         __baseline "$line"
-        run_tty $'y\n' timeout 20 bash -o pipefail -c "$line"
+        run_cmd timeout 20 bash -o pipefail -c "$line"
+
+        if (( RUN_STATUS == 2 )); then
+            __baseline "$line"
+            run_tty $'y\n' timeout 20 bash -o pipefail -c "$line"
+        fi
 
         if (( RUN_STATUS == 2 || RUN_STATUS == 124 )); then
             bad+=("status $RUN_STATUS: $line"$'\n'"$RUN_STDOUT")
