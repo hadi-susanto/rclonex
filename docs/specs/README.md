@@ -15,6 +15,7 @@ spec into shippable steps and fill in the details it leaves open.
 | 4c | `fix/stale-mount` | [04c-stale-mount.md](04c-stale-mount.md) | 5 |
 | 5 | `feature/install` | [05-install.md](05-install.md) | 4b |
 | 6 | ~~`feature/whiptail`~~ dropped (D37); `chore/drop-whiptail` | [06-whiptail.md](06-whiptail.md) | 5 |
+| 7 | `feature/copy-move` | [07-copy-move.md](07-copy-move.md) | 6 |
 
 ## Rules for every branch
 
@@ -94,3 +95,8 @@ that introduces them. Confirmed ones are marked.
 | D35 | **Confirmed.** `unmount` clears a stale LOCAL, `list` shows `stale`, `check` warns, and `sync`/`remove` refuse it like any mount. | 04c |
 | D36 | **Confirmed.** Ctrl+C on `mount --foreground` while LOCAL is busy can leave a stale mount; rclonex cannot prevent it after `exec`, so it is documented and the next `mount` or `unmount` recovers. | 04c |
 | D37 | **Confirmed.** Step 6 is dropped: no whiptail backend. Most of rclonex's prompts confirm or correct something printed just before (the `sync` plan, validation errors), and a dialog would hide that output. `prompt.sh` keeps only the `read` prompts (the former `__prompt-basic.sh` is merged into it), and `RCLONEX_PROMPT` is gone. | 06 |
+| D38 | **Confirmed.** `SYNC_MODE` gains `copy-push`, `copy-pull`, `move-push`, and `move-pull`, run by `sync` with `rclone copy`/`rclone move`. The direction is part of the value because copy and move work both ways. `push`, `pull`, and `bisync` are not renamed. | 07 |
+| D39 | **Confirmed.** Copy and move are plain: only `--filter-from` and `--dry-run` are added, so `move` leaves the source's empty directories (no `--delete-empty-src-dirs`). Extra rclone flags come in a later spec. | 07 |
+| D40 | **Confirmed.** The `LOCAL` rules (D3: not `/`, not `$HOME`) apply to every mode, including `copy-pull`, which deletes nothing. | 07 |
+| D41 | **Confirmed.** `move-push` and `move-pull` show the plan and ask for confirmation like `push`/`pull`, because they delete moved files from the source. `copy-push` and `copy-pull` do not ask, like `bisync`, although they overwrite destination files that differ. | 07 |
+| D42 | **Confirmed.** `lib/pairs.sh` owns the mode table (`PAIR_SYNC_MODES`, `pair_sync_mode_info` with `DIRECTION` and `DELETES`). Validation, `add`, and `sync`'s confirmation, plan, and LOCAL check read it instead of comparing mode names. `rclone_sync_args` keeps its own `case`, because `rclone.sh` may not source `pairs.sh`. | 07 |
