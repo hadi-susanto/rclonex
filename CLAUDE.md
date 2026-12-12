@@ -17,7 +17,7 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh`, no `exit`, results through namerefs |
 | `tests/AGENTS.md` | Test suite: runner, sandbox, mocks, asserts, one file per area, Ctrl+C handling |
 | `README.md` | User docs: install, quick start, config format, commands |
-| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D37) |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D42) |
 
 Status: new project. This file is the design spec until the code exists. Once a
 part is implemented the source is authoritative: update this file and
@@ -44,7 +44,7 @@ cmd/main.sh              # __parse_args + explicit case dispatch
 cmd/help.sh
 cmd/list.sh              # pairs + mount/service state
 cmd/add.sh  remove.sh  edit.sh   # manage pairs.d (edit uses $VISUAL/$EDITOR)
-cmd/sync.sh              # push | pull | bisync
+cmd/sync.sh              # push | pull | bisync | copy-* | move-*
 cmd/mount.sh  unmount.sh # foreground/background mount of a pair
 cmd/service.sh           # enable | disable | status | restart <pair>
 cmd/check.sh             # doctor: rclone, fuse, remotes, linger, stale units
@@ -85,10 +85,10 @@ tests/fixtures/          # fixture test files for the runner's own tests
 | Command | Behavior |
 |---|---|
 | `list [--porcelain]` | Table of pair, remote, local, sync mode, mounted?, service enabled/active. `--porcelain` prints tab-separated rows to stdout with no colors. |
-| `add <pair> [-r R] [-l L] [-s M] [-f F]` | Writes `pairs.d/<pair>.conf` (`--remote`, `--local`, `--sync-mode push\|pull\|bisync\|none`, `--filter-from`). Prompts for missing values on a TTY, otherwise exits 2. Never overwrites an existing file. `MOUNT_*` keys are set with `edit`. |
+| `add <pair> [-r R] [-l L] [-s M] [-f F]` | Writes `pairs.d/<pair>.conf` (`--remote`, `--local`, `--sync-mode push\|pull\|bisync\|copy-push\|copy-pull\|move-push\|move-pull\|none`, `--filter-from`). Prompts for missing values on a TTY, otherwise exits 2. Never overwrites an existing file. `MOUNT_*` keys are set with `edit`. |
 | `remove <pair>` | Deletes the pair file. Refuses while the pair is mounted or has a unit (tell the user to run `service disable` first). Asks for confirmation unless `-y`. |
 | `edit <pair>` | Opens `$VISUAL`, then `$EDITOR`, then `nano`, then `vi` on a temporary copy, and replaces the pair file only when the copy validates (otherwise offers to edit again or discards the change). Warns that an active service needs `service restart`, and refuses to add `SYNC_MODE` to a pair that has a unit. |
-| `sync <pair>... [--dry-run] [--resync] [-y]` | Checks that each remote exists and is reachable first (a failure fails only that pair). `--resync` on a pair that is not `bisync` exits 2. After a failed `bisync` without `--resync` it prints a hint, never adds the flag. `push` = `rclone sync LOCAL REMOTE`, `pull` = `rclone sync REMOTE LOCAL`, `bisync` = `rclone bisync LOCAL REMOTE`. `push`/`pull` delete files on the destination, so they show the direction and ask for confirmation unless `-y` or `--dry-run`. `--resync` is passed only when the user gives it, never added automatically. |
+| `sync <pair>... [--dry-run] [--resync] [-y]` | Checks that each remote exists and is reachable first (a failure fails only that pair). `--resync` on a pair that is not `bisync` exits 2. After a failed `bisync` without `--resync` it prints a hint, never adds the flag. `push` = `rclone sync LOCAL REMOTE`, `pull` = `rclone sync REMOTE LOCAL`, `bisync` = `rclone bisync LOCAL REMOTE`, `copy-push`/`move-push` = `rclone copy`/`move LOCAL REMOTE`, `copy-pull`/`move-pull` = `rclone copy`/`move REMOTE LOCAL` (plain, D38, D39). `push`/`pull` delete files on the destination and `move-*` on the source, so they show the plan and ask for confirmation unless `-y` or `--dry-run` (D41). The mode table is `pair_sync_mode_info` in `lib/pairs.sh` (D42). `--resync` is passed only when the user gives it, never added automatically. |
 | `mount <pair> [--foreground]` | Mount pairs only. Creates a missing LOCAL and refuses a non-empty one. Without `--foreground`, uses rclone `--daemon`. Refuses while the pair's service is active or LOCAL is already a mount point. With `--foreground`, finishes with `exec rclone mount ...` so the process keeps its PID (required for `Type=notify`). |
 | `unmount <pair>` | `fusermount3 -u` (falls back to `fusermount -u`) on LOCAL. Refuses if the pair's service owns the mount (points to `service disable`/`restart`). Clears a stale mount (below). |
 | `service enable\|disable\|status\|restart [<pair>]` | Manages `rclonex-<pair>.service` (see below). `status` without a pair lists all rclonex units; `status --porcelain` prints tab-separated rows. |
@@ -123,7 +123,7 @@ ${XDG_CONFIG_HOME:-$HOME/.config}/rclonex/
   |---|---|---|
   | `REMOTE` | yes | `remote:path`; the remote must exist in `rclone listremotes` |
   | `LOCAL` | yes | Absolute local directory (sync side or mount point). Not `/` and not `$HOME` itself, because a `pull` there would delete user data. |
-  | `SYNC_MODE` | for `sync` | `push`, `pull`, or `bisync`; no default. Also decides the pair kind (below). |
+  | `SYNC_MODE` | for `sync` | `push`, `pull`, `bisync`, `copy-push`, `copy-pull`, `move-push`, or `move-pull`; no default. Also decides the pair kind (below). |
   | `FILTER_FROM` | no | Path passed as `--filter-from` to sync and mount |
   | `MOUNT_CACHE_MODE` | no | `off`, `minimal`, `writes`, or `full` (default `writes`) |
   | `MOUNT_CACHE_DIR` | no | Default `$HOME/.cache/rclone` |

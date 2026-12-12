@@ -69,7 +69,7 @@ Commands:
   add <pair>          Create a pair
   remove <pair>       Delete a pair file
   edit <pair>         Edit a pair file in your editor
-  sync <pair>...      Sync pairs (push, pull, or bisync)
+  sync <pair>...      Sync pairs (push, pull, bisync, copy, or move)
   mount <pair>        Mount a mount pair (in the background by default)
   unmount <pair>      Unmount a pair
   service <action>    Run a mount pair as a systemd user service
@@ -143,8 +143,9 @@ Arguments:
 Options:
   -r, --remote R         rclone remote and path, such as onedrive:Documents
   -l, --local L          Absolute local directory (~/ allowed); not / or ~ itself
-  -s, --sync-mode M      push, pull, bisync, or none (needed by sync; asked
-                         for on a terminal when not given)
+  -s, --sync-mode M      push, pull, bisync, copy-push, copy-pull, move-push,
+                         move-pull, or none (needed by sync; asked for on a
+                         terminal when not given)
   -f, --filter-from F    Absolute path (~/ allowed) of an rclone filter file
 
 Examples:
@@ -159,15 +160,23 @@ __help_sync() {
 Usage: rclonex sync <pair>... [--dry-run] [--resync] [-y]
 
 Syncs each sync pair in its SYNC_MODE:
-  push     rclone sync LOCAL REMOTE    (deletes extra files on REMOTE)
-  pull     rclone sync REMOTE LOCAL    (deletes extra files on LOCAL)
-  bisync   rclone bisync LOCAL REMOTE
+  push       rclone sync LOCAL REMOTE     (deletes extra files on REMOTE)
+  pull       rclone sync REMOTE LOCAL     (deletes extra files on LOCAL)
+  bisync     rclone bisync LOCAL REMOTE
+  copy-push  rclone copy LOCAL REMOTE
+  copy-pull  rclone copy REMOTE LOCAL
+  move-push  rclone move LOCAL REMOTE     (deletes moved files from LOCAL)
+  move-pull  rclone move REMOTE LOCAL     (deletes moved files from REMOTE)
+
+copy and move never delete extra files on the destination, but like sync
+they overwrite destination files that differ. move keeps the source's
+directories, now empty.
 
 Each remote is checked first (configured and reachable), and a LOCAL that
 is a mount point is refused. A failing pair
 does not stop the others; the exit status is 1 when any pair failed.
-push and pull show the plan and ask for confirmation unless -y or
---dry-run is given.
+push, pull, move-push, and move-pull show the plan and ask for confirmation
+unless -y or --dry-run is given.
 
 Options:
   --dry-run     Pass --dry-run to rclone; nothing changes, no confirmation
