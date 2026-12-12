@@ -336,6 +336,32 @@ test_global_save_lists_active_services() {
     assert_contains "$RUN_STDERR" "Running services keep the old settings until restarted: docs"
 }
 
+# --- copy and move sync modes (D48) -------------------------------------------
+
+test_interactive_offers_copy_and_move_modes() {
+    __put_pair
+
+    # Keep REMOTE and LOCAL; mode 8 (move-pull); keep the filter; save.
+    __ask $'\n\n8\n\ny\n' docs
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "5) copy-push"
+    assert_eq $'REMOTE=od:\nLOCAL=/data/docs\nSYNC_MODE="move-pull"' "$(cat "$(__pair_file)")"
+}
+
+test_set_copy_or_move_sync_mode() {
+    __put_pair
+
+    rclonex_run edit docs --set SYNC_MODE=copy-push
+    assert_status 0
+    assert_contains "$(cat "$(__pair_file)")" 'SYNC_MODE="copy-push"'
+
+    rclonex_run edit docs --set SYNC_MODE=copy
+    assert_status 2
+    assert_contains "$RUN_STDERR" "SYNC_MODE must be one of:"
+    assert_contains "$(cat "$(__pair_file)")" 'SYNC_MODE="copy-push"'
+}
+
 main() {
     harness_main
 }

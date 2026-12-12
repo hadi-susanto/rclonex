@@ -2,8 +2,8 @@
 
 rclonex is a small Bash wrapper around [rclone](https://rclone.org) that
 manages named **pairs**: a remote path plus a local directory. One pair file
-drives either syncing (`push`, `pull`, or `bisync`) or mounting, and a mount
-pair can run permanently as a systemd user service. Pair files are plain
+drives either syncing (`push`, `pull`, `bisync`, copy, or move) or mounting,
+and a mount pair can run permanently as a systemd user service. Pair files are plain
 `KEY=value` data, so the settings live in one place and every command reads
 them the same way.
 
@@ -159,7 +159,7 @@ SYNC_MODE="bisync"
 |---|---|---|
 | `REMOTE` | yes | `remote:path`; the remote must exist in `rclone listremotes` |
 | `LOCAL` | yes | Absolute local directory (the sync side or the mount point). Not `/` and not your home directory itself. |
-| `SYNC_MODE` | sync pairs | `push`, `pull`, or `bisync`. Leave it out for a mount pair. |
+| `SYNC_MODE` | sync pairs | `push`, `pull`, `bisync`, `copy-push`, `copy-pull`, `move-push`, or `move-pull`. Leave it out for a mount pair. |
 | `FILTER_FROM` | no | rclone filter file, passed as `--filter-from` to sync and mount |
 | `MOUNT_VOL_NAME` | no | Name of the mount, passed as `--volname` and `--devname` (see below) |
 | `MOUNT_CACHE_MODE` | no | `off`, `minimal`, `writes`, or `full` (default `writes`) |
@@ -226,12 +226,13 @@ rclonex add photos -r onedrive:Pictures -l ~/Photos --vol-name Photos --cache-mo
 
 Creates `pairs.d/<pair>.conf`. On a terminal it asks for anything missing;
 without one, `--remote` and `--local` are required. Options: `-r/--remote`,
-`-l/--local`, `-s/--sync-mode` (`push`, `pull`, `bisync`, or `none` for a
-mount pair), and `-f/--filter-from`. It never overwrites an existing pair.
+`-l/--local`, `-s/--sync-mode` (`push`, `pull`, `bisync`, `copy-push`,
+`copy-pull`, `move-push`, `move-pull`, or `none` for a mount pair), and
+`-f/--filter-from`. It never overwrites an existing pair.
 
 Mount pairs also take `--vol-name`, `--cache-mode`, `--cache-dir`,
 `--cache-max-size`, and `--cache-max-age` (the `MOUNT_*` keys). They are
-refused together with `-s push|pull|bisync`, and without `-s` they make a
+refused together with any sync mode, and without `-s` they make a
 mount pair. On a terminal, a mount pair added without them gets the question
 "Customize mount settings?"; an empty answer leaves that key out of the file,
 so it keeps following `rclonex.conf`.
@@ -289,11 +290,19 @@ rclonex sync notes --resync
 | `push` | `rclone sync LOCAL REMOTE` | extra files on REMOTE |
 | `pull` | `rclone sync REMOTE LOCAL` | extra files in LOCAL |
 | `bisync` | `rclone bisync LOCAL REMOTE` | deletions are copied both ways |
+| `copy-push` | `rclone copy LOCAL REMOTE` | nothing |
+| `copy-pull` | `rclone copy REMOTE LOCAL` | nothing |
+| `move-push` | `rclone move LOCAL REMOTE` | moved files in LOCAL |
+| `move-pull` | `rclone move REMOTE LOCAL` | moved files on REMOTE |
+
+`copy` and `move` never delete extra files on the destination, but like
+`sync` they overwrite destination files that differ. `move` keeps the
+source's directories, now empty.
 
 Each remote is checked first (configured and reachable). A failing pair does
-not stop the others, and the exit status is 1 when any pair failed. `push`
-and `pull` show the plan and ask for confirmation unless `-y` or `--dry-run`
-is given. `--resync` is only allowed when every pair is `bisync`, and it is
+not stop the others, and the exit status is 1 when any pair failed. `push`,
+`pull`, `move-push`, and `move-pull` show the plan and ask for confirmation
+unless `-y` or `--dry-run` is given. `--resync` is only allowed when every pair is `bisync`, and it is
 never added for you.
 
 ### mount and unmount
@@ -376,6 +385,7 @@ login before the network is up.
 ## Safety notes
 
 - **`push` and `pull` delete files** on the destination to make it match the
+  source, and **`move-push` and `move-pull` delete** each moved file from the
   source. Run with `--dry-run` first and read the plan before you confirm.
 - **The first `bisync` run needs `--resync`**, and rclonex never adds it for
   you. After a failed bisync, rclonex suggests it without retrying.

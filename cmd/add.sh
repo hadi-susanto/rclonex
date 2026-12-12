@@ -192,7 +192,7 @@ __prompt_missing() {
 
     if [[ -z "${prompt_options_ref[SYNC_MODE]}" ]]; then
         value=""
-        ask_choice "$(pair_key_prompt SYNC_MODE)" value none push pull bisync || return $?
+        ask_choice "$(pair_key_prompt SYNC_MODE)" value none "${PAIR_SYNC_MODES[@]}" || return $?
         prompt_options_ref[SYNC_MODE]="$value"
     fi
 }

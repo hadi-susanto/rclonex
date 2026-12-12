@@ -65,7 +65,7 @@ __ask_pair() {
             mode="none"
         fi
 
-        ask_choice "$(pair_key_prompt SYNC_MODE)" mode none push pull bisync || return $?
+        ask_choice "$(pair_key_prompt SYNC_MODE)" mode none "${PAIR_SYNC_MODES[@]}" || return $?
 
         if [[ "$mode" == "none" ]]; then
             mode=""

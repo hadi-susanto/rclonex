@@ -107,8 +107,8 @@ rclone_remote_exists() {
 # rclone_remote_reachable <remote>
 #
 # Lists the top level of the remote's root with short timeouts. The root is
-# used so that a push target folder that does not exist yet still counts as
-# reachable. Output is discarded.
+# used so that a push-direction target folder that does not exist yet still
+# counts as reachable. Output is discarded.
 #
 # Parameters:
 #   remote    Remote and path, such as onedrive:Documents.
@@ -130,9 +130,13 @@ rclone_remote_reachable() {
 # rclone_sync_args <config_name> <dry_run> <resync> <args_name>
 #
 # Builds the rclone arguments that sync one loaded pair:
-#   push    sync LOCAL REMOTE
-#   pull    sync REMOTE LOCAL
-#   bisync  bisync LOCAL REMOTE
+#   push       sync LOCAL REMOTE
+#   pull       sync REMOTE LOCAL
+#   bisync     bisync LOCAL REMOTE
+#   copy-push  copy LOCAL REMOTE
+#   copy-pull  copy REMOTE LOCAL
+#   move-push  move LOCAL REMOTE
+#   move-pull  move REMOTE LOCAL
 # then --filter-from FILE, --dry-run, and --resync (bisync only), in that
 # order, each only when it applies.
 #
@@ -169,6 +173,14 @@ rclone_sync_args() {
 
         bisync)
             sync_args_ref=(bisync "$sync_local" "$sync_remote")
+            ;;
+
+        copy-push | move-push)
+            sync_args_ref=("${sync_mode%-push}" "$sync_local" "$sync_remote")
+            ;;
+
+        copy-pull | move-pull)
+            sync_args_ref=("${sync_mode%-pull}" "$sync_remote" "$sync_local")
             ;;
 
         *)

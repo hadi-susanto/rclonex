@@ -267,6 +267,114 @@ test_stale_local_fails_that_pair_and_never_syncs() {
     assert_not_contains "$(mock_calls rclone)" "rclone sync"
 }
 
+test_copy_and_move_modes_run_the_right_command() {
+    __pair cup copy-push
+    __pair cdown copy-pull
+    __pair mup move-push
+    __pair mdown move-pull
+    __remotes
+
+    rclonex_run sync cup cdown mup mdown -y
+
+    assert_status 0
+    assert_eq "rclone listremotes
+rclone lsf $__lsf_args od:
+rclone copy $SANDBOX/cup od:cup
+rclone lsf $__lsf_args od:
+rclone copy od:cdown $SANDBOX/cdown
+rclone lsf $__lsf_args od:
+rclone move $SANDBOX/mup od:mup
+rclone lsf $__lsf_args od:
+rclone move od:mdown $SANDBOX/mdown" "$(mock_calls rclone)"
+    assert_contains "$RUN_STDERR" "[INFO] [mdown] move-pull od:mdown → $SANDBOX/mdown"
+    assert_contains "$RUN_STDERR" "[ OK ] [cup] copy-push done"
+}
+
+test_copy_needs_no_confirmation() {
+    __pair up copy-push
+    __pair down copy-pull
+    __remotes
+
+    rclonex_run sync up down
+
+    assert_status 0
+    assert_contains "$(mock_calls rclone)" "rclone copy $SANDBOX/up od:up"
+    assert_contains "$(mock_calls rclone)" "rclone copy od:down $SANDBOX/down"
+}
+
+test_move_without_terminal_or_yes_is_usage_error() {
+    local mode
+
+    __remotes
+
+    for mode in move-push move-pull; do
+        __pair docs "$mode"
+
+        rclonex_run sync docs
+
+        assert_status 2
+        assert_contains "$RUN_STDERR" "Confirmation required"
+        assert_no_mock_calls rclone
+    done
+}
+
+test_move_dry_run_needs_no_confirmation() {
+    __pair docs move-push
+    __remotes
+
+    rclonex_run sync docs --dry-run
+
+    assert_status 0
+    assert_contains "$(mock_calls rclone)" "rclone move $SANDBOX/docs od:docs --dry-run"
+}
+
+test_resync_on_copy_or_move_pair_is_usage_error() {
+    __pair docs copy-push
+    __pair notes move-pull
+    __remotes
+
+    rclonex_run sync docs notes --resync -y
+
+    assert_status 2
+    assert_contains "$RUN_STDERR" "--resync applies only to bisync pairs: docs notes"
+    assert_no_mock_calls rclone
+}
+
+test_push_direction_needs_local_dir_but_pull_direction_does_not() {
+    __pair cup copy-push
+    __pair mup move-push
+    __pair cdown copy-pull
+    __pair mdown move-pull
+    rmdir "$SANDBOX/cup" "$SANDBOX/mup" "$SANDBOX/cdown" "$SANDBOX/mdown"
+    __remotes
+
+    rclonex_run sync cup mup cdown mdown -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[cup] LOCAL $SANDBOX/cup is not a directory"
+    assert_contains "$RUN_STDERR" "[mup] LOCAL $SANDBOX/mup is not a directory"
+    assert_contains "$(mock_calls rclone)" "rclone copy od:cdown $SANDBOX/cdown"
+    assert_contains "$(mock_calls rclone)" "rclone move od:mdown $SANDBOX/mdown"
+    assert_not_contains "$(mock_calls rclone)" "rclone copy $SANDBOX/cup"
+    assert_not_contains "$(mock_calls rclone)" "rclone move $SANDBOX/mup"
+}
+
+test_plan_shows_direction_and_deletions_per_mode() {
+    __pair a push
+    __pair moved move-pull
+    __pair c copy-push
+    __remotes
+
+    run_tty $'n\n' "$RCLONEX_REPO_DIR/rclonex" sync a moved c
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "  a      push       $SANDBOX/a  →  od:a  (deletes extra files on od:a)"
+    assert_contains "$RUN_STDOUT" "  moved  move-pull  od:moved"
+    assert_contains "$RUN_STDOUT" "→  $SANDBOX/moved  (deletes moved files from od:moved)"
+    assert_contains "$RUN_STDOUT" "  c      copy-push  $SANDBOX/c  →  od:c"$'\n'
+    assert_no_mock_calls rclone
+}
+
 main() {
     harness_main
 }
