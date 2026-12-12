@@ -16,6 +16,7 @@ spec into shippable steps and fill in the details it leaves open.
 | 5 | `feature/install` | [05-install.md](05-install.md) | 4b |
 | 6 | ~~`feature/whiptail`~~ dropped (D37); `chore/drop-whiptail` | [06-whiptail.md](06-whiptail.md) | 5 |
 | 7 | `feature/mount-config` | [07-mount-config.md](07-mount-config.md) | 6 |
+| 8 | `feature/copy-move` | [08-copy-move.md](08-copy-move.md) | 7 |
 
 ## Rules for every branch
 
@@ -105,3 +106,8 @@ that introduces them. Confirmed ones are marked.
 | D45 | **Confirmed.** Saving `rclonex.conf` warns once, listing every pair whose service is active and telling the user to run `service restart`; it never restarts anything. | 07 |
 | D46 | **Confirmed.** `MOUNT_*` keys already present in a sync pair's file stay valid (ignored, as today), so existing files keep loading. Only new edits refuse them. | 07 |
 | D47 | **Confirmed.** No editor mode: `edit -e` is dropped. The interactive edit and `--set`/`--unset` cover every key, and editing the file by hand gives the same result, so `-e` was overhead. Hand edits are checked afterwards with `rclonex check`, which also fails a sync pair that has a service (the D15 case `edit` refuses). | 07 |
+| D48 | **Confirmed.** `SYNC_MODE` gains `copy-push`, `copy-pull`, `move-push`, and `move-pull`, run by `sync` with `rclone copy`/`rclone move`. The direction is part of the value because copy and move work both ways. `push`, `pull`, and `bisync` are not renamed. | 08 |
+| D49 | **Confirmed.** Copy and move are plain: only `--filter-from` and `--dry-run` are added, so `move` leaves the source's empty directories (no `--delete-empty-src-dirs`). Extra rclone flags come in a later spec. | 08 |
+| D50 | **Confirmed.** The `LOCAL` rules (D3: not `/`, not `$HOME`) apply to every mode, including `copy-pull`, which deletes nothing. | 08 |
+| D51 | **Confirmed.** `move-push` and `move-pull` show the plan and ask for confirmation like `push`/`pull`, because they delete moved files from the source. `copy-push` and `copy-pull` do not ask, like `bisync`, although they overwrite destination files that differ. | 08 |
+| D52 | **Confirmed.** `lib/pairs.sh` owns the mode table (`PAIR_SYNC_MODES`, `pair_sync_mode_info` with `DIRECTION` and `DELETES`). Validation, `add`, `edit`, and `sync`'s confirmation, plan, and LOCAL check read it instead of comparing mode names. `rclone_sync_args` keeps its own `case`, because `rclone.sh` may not source `pairs.sh`. | 08 |
