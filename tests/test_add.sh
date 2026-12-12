@@ -301,6 +301,34 @@ test_interactive_cancel_in_mount_settings_writes_nothing() {
     assert_no_file "$(__pair_file od)"
 }
 
+test_copy_and_move_sync_modes_are_written() {
+    rclonex_run add docs --remote od: --local /data/docs --sync-mode copy-push
+
+    assert_status 0
+    assert_contains "$(cat "$(__pair_file docs)")" 'SYNC_MODE="copy-push"'
+
+    rclonex_run add notes -r od: -l /data/notes -s move-pull
+
+    assert_status 0
+    assert_contains "$(cat "$(__pair_file notes)")" 'SYNC_MODE="move-pull"'
+}
+
+test_sync_mode_without_direction_is_usage_error() {
+    rclonex_run add docs --remote od: --local /data/docs --sync-mode copy
+
+    assert_status 2
+    assert_contains "$RUN_STDERR" "SYNC_MODE must be one of:"
+    assert_no_file "$(__pair_file docs)"
+}
+
+test_interactive_offers_copy_and_move_modes() {
+    run_tty $'8\n' "$RCLONEX_REPO_DIR/rclonex" add docs --remote od: --local /data/docs
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "copy-push"
+    assert_contains "$(cat "$(__pair_file docs)")" 'SYNC_MODE="move-pull"'
+}
+
 main() {
     harness_main
 }
