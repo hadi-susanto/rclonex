@@ -229,6 +229,52 @@ test_sync_args_for_move_keep_the_option_order_and_never_resync() {
     assert_eq "copy /data/my docs od:" "${args[*]}"
 }
 
+# shellcheck disable=SC2034 # arrays are read by name
+test_sync_args_append_extra_args_last() {
+    local -A config=([REMOTE]="od:" [LOCAL]="/data/docs" [SYNC_MODE]=bisync [FILTER_FROM]="/f")
+    local -a args=()
+    local -a extra=(-v "--exclude=a b")
+
+    use_lib rclone
+
+    rclone_sync_args config 1 1 args extra
+
+    assert_eq "bisync|/data/docs|od:|--filter-from|/f|--dry-run|--resync|-v|--exclude=a b" "$(IFS='|'; printf '%s' "${args[*]}")"
+
+    rclone_sync_args config 0 0 args
+    assert_eq "bisync /data/docs od: --filter-from /f" "${args[*]}"
+}
+
+# shellcheck disable=SC2034 # arrays are read by name
+test_mount_args_append_extra_args_last() {
+    local -A config=([REMOTE]="od:" [LOCAL]="/mnt/od" [MOUNT_CACHE_MODE]=writes [MOUNT_CACHE_DIR]="/c" [MOUNT_CACHE_MAX_SIZE]=1G [MOUNT_CACHE_MAX_AGE]=1h [FILTER_FROM]="/f")
+    local -a args=()
+    local -a extra=(--read-only)
+
+    use_lib rclone
+
+    rclone_mount_args config args extra
+    assert_eq "--filter-from /f --read-only" "${args[*]: -3}"
+
+    rclone_mount_args config args
+    assert_eq "--filter-from /f" "${args[*]: -2}"
+}
+
+# shellcheck disable=SC2034 # arrays are read by name
+test_command_line_quotes_for_the_shell() {
+    local -a args=(sync "/data/my docs" "od:it's" "" --bwlimit=2M)
+    local -a none=()
+    local line=""
+
+    use_lib rclone
+
+    rclone_command_line args line
+    assert_eq "rclone sync /data/my\\ docs od:it\\'s '' --bwlimit=2M" "$line"
+
+    rclone_command_line none line
+    assert_eq "rclone" "$line"
+}
+
 main() {
     harness_main
 }
