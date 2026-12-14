@@ -230,7 +230,7 @@ test_confirmation_shows_plan_and_no_cancels() {
 
     assert_status 1
     assert_contains "$RUN_STDOUT" "deletes extra files on od:docs"
-    assert_contains "$RUN_STDOUT" "⇄"
+    assert_contains "$RUN_STDOUT" "  notes  bisync  $SANDBOX/notes  ↔  od:notes"
     assert_contains "$RUN_STDOUT" "Proceed? [y/N]"
     assert_contains "$RUN_STDOUT" "Cancelled; nothing was synced"
     assert_no_mock_calls rclone
@@ -286,7 +286,7 @@ rclone lsf $__lsf_args od:
 rclone move $SANDBOX/mup od:mup
 rclone lsf $__lsf_args od:
 rclone move od:mdown $SANDBOX/mdown" "$(mock_calls rclone)"
-    assert_contains "$RUN_STDERR" "[INFO] [mdown] move-pull od:mdown → $SANDBOX/mdown"
+    assert_contains "$RUN_STDERR" "[INFO] [mdown] move-pull: rclone move od:mdown $SANDBOX/mdown"
     assert_contains "$RUN_STDERR" "[ OK ] [cup] copy-push done"
 }
 
@@ -372,6 +372,96 @@ test_plan_shows_direction_and_deletions_per_mode() {
     assert_contains "$RUN_STDOUT" "  moved  move-pull  od:moved"
     assert_contains "$RUN_STDOUT" "→  $SANDBOX/moved  (deletes moved files from od:moved)"
     assert_contains "$RUN_STDOUT" "  c      copy-push  $SANDBOX/c  →  od:c"$'\n'
+    assert_no_mock_calls rclone
+}
+
+test_args_after_double_dash_go_to_rclone_last_and_in_order() {
+    __pair docs push
+    __remotes
+
+    rclonex_run sync docs --dry-run -- -v --bwlimit 2M --exclude "a b"
+
+    assert_status 0
+    assert_eq "rclone sync $SANDBOX/docs od:docs --dry-run -v --bwlimit 2M --exclude a\\ b" "$(mock_calls rclone | tail -n 1)"
+}
+
+test_args_after_double_dash_go_to_every_pair() {
+    __pair a push
+    __pair b bisync
+    __remotes
+
+    rclonex_run sync a b -y -- -v
+
+    assert_status 0
+    assert_contains "$(mock_calls rclone)" "rclone sync $SANDBOX/a od:a -v"
+    assert_contains "$(mock_calls rclone)" "rclone bisync $SANDBOX/b od:b -v"
+}
+
+test_options_and_pairs_after_double_dash_are_rclone_args() {
+    __pair docs bisync
+    __remotes
+
+    rclonex_run sync -- docs
+    assert_status 2
+    assert_contains "$RUN_STDERR" "Specify at least one pair"
+
+    rclonex_run sync docs -- --resync --bogus docs --
+    assert_status 0
+    assert_contains "$(mock_calls rclone)" "rclone bisync $SANDBOX/docs od:docs --resync --bogus docs --"
+}
+
+test_unknown_option_before_double_dash_is_usage_error() {
+    __pair docs bisync
+    __remotes
+
+    rclonex_run sync docs --verbose -- -v
+
+    assert_status 2
+    assert_contains "$RUN_STDERR" "Unknown option: --verbose"
+    assert_no_mock_calls rclone
+}
+
+test_empty_double_dash_passes_nothing() {
+    __pair docs bisync
+    __remotes
+
+    rclonex_run sync docs --
+
+    assert_status 0
+    assert_eq "rclone bisync $SANDBOX/docs od:docs" "$(mock_calls rclone | tail -n 1)"
+}
+
+test_args_after_double_dash_never_skip_the_confirmation() {
+    __pair docs push
+    __remotes
+
+    rclonex_run sync docs -- --dry-run
+
+    assert_status 2
+    assert_contains "$RUN_STDERR" "Confirmation required"
+    assert_no_mock_calls rclone
+}
+
+test_run_log_shows_the_full_quoted_command() {
+    __pair docs bisync $'FILTER_FROM=/data/my filters.txt\n'
+    __remotes
+
+    rclonex_run sync docs -- --bwlimit 2M
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[INFO] [docs] bisync: rclone bisync $SANDBOX/docs od:docs --filter-from /data/my\\ filters.txt --bwlimit 2M"
+}
+
+test_plan_shows_the_full_command_under_each_pair() {
+    __pair docs push
+    __pair notes bisync
+    __remotes
+
+    run_tty $'n\n' "$RCLONEX_REPO_DIR/rclonex" sync docs notes -- --delete-before
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "(deletes extra files on od:docs)"$'\n'"    rclone sync $SANDBOX/docs od:docs --delete-before"
+    assert_contains "$RUN_STDOUT" "    rclone bisync $SANDBOX/notes od:notes --delete-before"
     assert_no_mock_calls rclone
 }
 
