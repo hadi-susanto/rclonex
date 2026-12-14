@@ -136,6 +136,12 @@ __parse_args() {
 Initialize every option key with an explicit default (`0` for flags, `""` for
 values) so later reads are safe under `set -u`.
 
+Commands that run rclone for a pair (`sync`, `mount`) take a third array
+name, `__parse_args options args extra_args "$@"`, and put every argument
+after `--` there unchanged instead of into `args` (D53). They pass it on as
+the extra array of `rclone_sync_args`/`rclone_mount_args`. Never pass
+unknown options through implicitly.
+
 An option that takes a value (`--remote R`) must check that the value exists
 and does not start with `-`, and return 2 otherwise:
 

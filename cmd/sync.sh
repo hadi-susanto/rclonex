@@ -13,16 +13,18 @@ source "$RCLONEX_LIB/fuse.sh"
 source "$RCLONEX_LIB/prompt.sh"
 
 # Positional pairs are collected once each, in the order first given.
+# Everything after "--" goes to rclone unchanged (D53).
 # shellcheck disable=SC2034,SC2153 # namerefs write to the caller's arrays
 __parse_args() {
     local options_name="$1"
     local args_name="$2"
-    shift 2
+    local extra_name="$3"
+    shift 3
 
     local -n options_ref="$options_name"
     local -n args_ref="$args_name"
+    local -n extra_ref="$extra_name"
     local -A seen=()
-    local arg
 
     options_ref=(
         [DRY_RUN]=0
@@ -31,6 +33,7 @@ __parse_args() {
         [YES]=0
     )
     args_ref=()
+    extra_ref=()
 
     while (( $# > 0 )); do
         case "$1" in
@@ -56,14 +59,7 @@ __parse_args() {
 
             --)
                 shift
-
-                for arg in "$@"; do
-                    if [[ -z "${seen[$arg]:-}" ]]; then
-                        seen[$arg]=1
-                        args_ref+=("$arg")
-                    fi
-                done
-
+                extra_ref=("$@")
                 break
                 ;;
 
@@ -178,10 +174,18 @@ __validate_options() {
     fi
 }
 
-# Prints the sync plan to stderr, one aligned line per pair.
+# Prints the sync plan to stderr: one aligned line per pair, then the full
+# rclone command, indented (D56).
+# shellcheck disable=SC2034 # command_args is filled through a nameref
 __print_plan() {
+    local options_name="$1"
+    local extra_name="$2"
+    shift 2
+    local -n plan_options_ref="$options_name"
     local -a pairs=("$@")
     local -a sides=()
+    local -a command_args=()
+    local command_line
     local -A config=()
     local -A info=()
     local pair
@@ -232,8 +236,10 @@ __print_plan() {
         arrow="→"
         note=""
 
+        # ⇄ is missing from many terminal fonts, and its wider fallback
+        # glyph covers the next space.
         if [[ "${info[DIRECTION]}" == "both" ]]; then
-            arrow="⇄"
+            arrow="↔"
         fi
 
         case "${info[DELETES]}" in
@@ -247,18 +253,25 @@ __print_plan() {
         esac
 
         printf '  %-*s  %-*s  %-*s  %s  %s%s\n' "$width_pair" "$pair" "$width_mode" "$mode" "$width_from" "$from" "$arrow" "$to" "$note" >&2
+
+        rclone_sync_args config "${plan_options_ref[DRY_RUN]}" "${plan_options_ref[RESYNC]}" command_args "$extra_name"
+        rclone_command_line command_args command_line
+        printf '    %s\n' "$command_line" >&2
     done
 }
 
-# Syncs one pair. Returns 1 when it fails; the reason is logged.
+# Syncs one pair, passing the extra rclone arguments last. Returns 1 when it
+# fails; the reason is logged.
 # shellcheck disable=SC2178 # options_ref is a nameref to the caller's array
 __sync_pair() {
     local options_name="$1"
-    local pair="$2"
+    local extra_name="$2"
+    local pair="$3"
     local -n sync_options_ref="$options_name"
     local -A config=()
     local -A info=()
     local -a rclone_args=()
+    local command_line
     local name
     local mode
     local arrow="→"
@@ -303,13 +316,15 @@ __sync_pair() {
         return 1
     fi
 
-    rclone_sync_args config "${sync_options_ref[DRY_RUN]}" "${sync_options_ref[RESYNC]}" rclone_args || return 1
+    rclone_sync_args config "${sync_options_ref[DRY_RUN]}" "${sync_options_ref[RESYNC]}" rclone_args "$extra_name" || return 1
+    rclone_command_line rclone_args command_line
 
     if [[ "${info[DIRECTION]}" == "both" ]]; then
-        arrow="⇄"
+        arrow="↔"
     fi
 
     log_info "[$pair] $mode ${rclone_args[1]} $arrow ${rclone_args[2]}"
+    log_info "[$pair] $command_line"
 
     status=0
     rclone "${rclone_args[@]}" || status=$?
@@ -331,10 +346,11 @@ __sync_pair() {
 main() {
     local -A options=()
     local -a args=()
+    local -a extra_args=()
     local pair
     local failed=0
 
-    __parse_args options args "$@" || return $?
+    __parse_args options args extra_args "$@" || return $?
 
     if (( options[HELP] )); then
         exec bash "$RCLONEX_CMD/help.sh" sync
@@ -350,7 +366,7 @@ main() {
 
     if __needs_confirmation options "${args[@]}"; then
         log_info "About to sync:"
-        __print_plan "${args[@]}"
+        __print_plan options extra_args "${args[@]}"
 
         if ! ask_confirm "Proceed?" 0; then
             log_warn "Cancelled; nothing was synced"
@@ -360,7 +376,7 @@ main() {
     fi
 
     for pair in "${args[@]}"; do
-        __sync_pair options "$pair" || failed=1
+        __sync_pair options extra_args "$pair" || failed=1
     done
 
     if (( failed )); then

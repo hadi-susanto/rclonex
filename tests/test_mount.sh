@@ -74,6 +74,53 @@ test_foreground_execs_rclone_keeping_the_pid() {
     assert_not_contains "$(mock_calls rclone)" "--daemon"
 }
 
+test_args_after_double_dash_come_before_daemon() {
+    __pair photos
+    mock_then rclone.mount mountpoint 0
+
+    rclonex_run mount photos -- --vfs-cache-mode=full --exclude "a b" --daemon-timeout=5s
+
+    assert_status 0
+    assert_eq "rclone $(__mount_args photos) --vfs-cache-mode=full --exclude a\\ b --daemon-timeout=5s --daemon" "$(mock_calls rclone | tail -n 1)"
+    assert_contains "$RUN_STDERR" "[INFO] [photos] rclone $(__mount_args photos) --vfs-cache-mode=full --exclude a\\ b --daemon-timeout=5s --daemon"
+}
+
+test_foreground_execs_with_args_and_logs_the_command() {
+    __pair photos
+
+    rclonex_run mount photos --foreground -- --read-only
+
+    assert_status 0
+    assert_eq "rclone $(__mount_args photos) --read-only" "$(mock_calls rclone | tail -n 1)"
+    assert_contains "$RUN_STDERR" "[INFO] [photos] mounting od:photos at $SANDBOX/photos (foreground)"
+    assert_contains "$RUN_STDERR" "[INFO] [photos] rclone $(__mount_args photos) --read-only"
+}
+
+test_daemon_after_double_dash_is_refused() {
+    local arg
+
+    __pair photos
+
+    for arg in --daemon --daemon=true; do
+        rclonex_run mount photos -- -v "$arg"
+
+        assert_status 2
+        assert_contains "$RUN_STDERR" "--daemon is set by rclonex"
+        assert_not_contains "$(mock_calls rclone)" "rclone mount"
+        [[ ! -e "$SANDBOX/photos" ]]
+    done
+}
+
+test_pair_after_double_dash_is_not_a_pair() {
+    __pair photos
+
+    rclonex_run mount -- photos
+
+    assert_status 2
+    assert_contains "$RUN_STDERR" "Specify exactly one pair"
+    assert_no_mock_calls rclone
+}
+
 test_sync_pair_is_refused() {
     __pair docs $'SYNC_MODE=bisync\n'
 

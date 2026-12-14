@@ -12,20 +12,24 @@ source "$RCLONEX_LIB/fuse.sh"
 # shellcheck source=lib/systemd.sh
 source "$RCLONEX_LIB/systemd.sh"
 
+# Everything after "--" goes to rclone unchanged (D53).
 # shellcheck disable=SC2034 # namerefs write to the caller's arrays
 __parse_args() {
     local options_name="$1"
     local args_name="$2"
-    shift 2
+    local extra_name="$3"
+    shift 3
 
     local -n options_ref="$options_name"
     local -n args_ref="$args_name"
+    local -n extra_ref="$extra_name"
 
     options_ref=(
         [FOREGROUND]=0
         [HELP]=0
     )
     args_ref=()
+    extra_ref=()
 
     while (( $# > 0 )); do
         case "$1" in
@@ -41,7 +45,7 @@ __parse_args() {
 
             --)
                 shift
-                args_ref+=("$@")
+                extra_ref=("$@")
                 break
                 ;;
 
@@ -62,9 +66,21 @@ __parse_args() {
 # shellcheck disable=SC2178 # args_ref is a nameref to the caller's array
 __validate_options() {
     local args_name="$2"
+    local extra_name="$3"
     local -n args_ref="$args_name"
+    local -n extra_ref="$extra_name"
     local -A config=()
     local pair
+    local arg
+
+    # rclonex chooses background or foreground itself (D55).
+    for arg in "${extra_ref[@]}"; do
+        if [[ "$arg" == "--daemon" || "$arg" == --daemon=* ]]; then
+            log_error "--daemon is set by rclonex: run mount without --foreground for a background mount"
+
+            return 2
+        fi
+    done
 
     if (( ${#args_ref[@]} != 1 )); then
         log_error "Specify exactly one pair (see 'rclonex mount --help')"
@@ -131,18 +147,20 @@ __check_tools() {
 main() {
     local -A options=()
     local -a args=()
+    local -a extra_args=()
     local -A config=()
     local -a rclone_args=()
+    local command_line
     local pair
     local state=""
 
-    __parse_args options args "$@" || return $?
+    __parse_args options args extra_args "$@" || return $?
 
     if (( options[HELP] )); then
         exec bash "$RCLONEX_CMD/help.sh" mount
     fi
 
-    __validate_options options args || return $?
+    __validate_options options args extra_args || return $?
 
     pair="${args[0]}"
     pair_load "$pair" config || return 1
@@ -170,16 +188,22 @@ main() {
     fi
 
     fuse_prepare_mount_point "${config[LOCAL]}" || return 1
-    rclone_mount_args config rclone_args
+    rclone_mount_args config rclone_args extra_args
 
     if (( options[FOREGROUND] )); then
+        rclone_command_line rclone_args command_line
         log_info "[$pair] mounting ${config[REMOTE]} at ${config[LOCAL]} (foreground)"
+        log_info "[$pair] $command_line"
 
         # exec keeps the PID, which Type=notify units require.
         exec rclone "${rclone_args[@]}"
     fi
 
-    if ! rclone "${rclone_args[@]}" --daemon; then
+    rclone_args+=(--daemon)
+    rclone_command_line rclone_args command_line
+    log_info "[$pair] $command_line"
+
+    if ! rclone "${rclone_args[@]}"; then
         log_error "[$pair] rclone mount failed"
 
         return 1

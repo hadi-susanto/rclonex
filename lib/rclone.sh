@@ -127,7 +127,7 @@ rclone_remote_reachable() {
 }
 
 ##
-# rclone_sync_args <config_name> <dry_run> <resync> <args_name>
+# rclone_sync_args <config_name> <dry_run> <resync> <args_name> [extra_name]
 #
 # Builds the rclone arguments that sync one loaded pair:
 #   push       sync LOCAL REMOTE
@@ -138,13 +138,15 @@ rclone_remote_reachable() {
 #   move-push  move LOCAL REMOTE
 #   move-pull  move REMOTE LOCAL
 # then --filter-from FILE, --dry-run, and --resync (bisync only), in that
-# order, each only when it applies.
+# order, each only when it applies, and the extra arguments last.
 #
 # Parameters:
 #   config_name    Name of the associative array filled by pair_load.
 #   dry_run        1 to add --dry-run, 0 otherwise.
 #   resync         1 to add --resync (bisync only), 0 otherwise.
 #   args_name      Name of the indexed array that receives the arguments.
+#   extra_name     Optional name of an indexed array of extra rclone
+#                  arguments, appended unchanged.
 #
 # Returns:
 #   1 when SYNC_MODE is empty or unknown.
@@ -155,6 +157,7 @@ rclone_sync_args() {
     local dry_run="$2"
     local resync="$3"
     local args_name="$4"
+    local extra_name="${5:-}"
     local -n sync_config_ref="$config_name"
     local -n sync_args_ref="$args_name"
     local sync_mode="${sync_config_ref[SYNC_MODE]:-}"
@@ -199,27 +202,35 @@ rclone_sync_args() {
     if (( resync )) && [[ "$sync_mode" == "bisync" ]]; then
         sync_args_ref+=(--resync)
     fi
+
+    if [[ -n "$extra_name" ]]; then
+        local -n sync_extra_ref="$extra_name"
+        sync_args_ref+=("${sync_extra_ref[@]}")
+    fi
 }
 
 ##
-# rclone_mount_args <config_name> <args_name>
+# rclone_mount_args <config_name> <args_name> [extra_name]
 #
 # Builds the rclone arguments that mount one loaded pair:
 #   mount REMOTE LOCAL --vfs-cache-mode M --cache-dir D
 #         --vfs-cache-max-size S --vfs-cache-max-age A
-#         [--volname V --devname V] [--filter-from F]
+#         [--volname V --devname V] [--filter-from F] [EXTRA...]
 # MOUNT_VOL_NAME sets both names: --devname shows in the mount table on
 # Linux, --volname only works on macOS and Windows. The caller adds --daemon
-# for a background mount.
+# for a background mount, after the extra arguments.
 #
 # Parameters:
 #   config_name    Name of the associative array filled by pair_load.
 #   args_name      Name of the indexed array that receives the arguments.
+#   extra_name     Optional name of an indexed array of extra rclone
+#                  arguments, appended unchanged.
 #
 # shellcheck disable=SC2034 # mount_args_ref writes to the caller's array
 rclone_mount_args() {
     local config_name="$1"
     local args_name="$2"
+    local extra_name="${3:-}"
     local -n mount_config_ref="$config_name"
     local -n mount_args_ref="$args_name"
 
@@ -241,4 +252,34 @@ rclone_mount_args() {
     if [[ -n "${mount_config_ref[FILTER_FROM]:-}" ]]; then
         mount_args_ref+=(--filter-from "${mount_config_ref[FILTER_FROM]}")
     fi
+
+    if [[ -n "$extra_name" ]]; then
+        local -n mount_extra_ref="$extra_name"
+        mount_args_ref+=("${mount_extra_ref[@]}")
+    fi
+}
+
+##
+# rclone_command_line <args_name> <result_name>
+#
+# Formats an rclone command for logs: "rclone" followed by each argument
+# quoted with printf %q, so the line can be copied into a shell.
+#
+# Parameters:
+#   args_name      Name of the indexed array of rclone arguments.
+#   result_name    Name of the variable that receives the command line.
+#
+# shellcheck disable=SC2034 # line_ref writes to the caller's variable
+rclone_command_line() {
+    local args_name="$1"
+    local result_name="$2"
+    local -n line_args_ref="$args_name"
+    local -n line_ref="$result_name"
+    local quoted=""
+
+    if (( ${#line_args_ref[@]} > 0 )); then
+        printf -v quoted ' %q' "${line_args_ref[@]}"
+    fi
+
+    line_ref="rclone$quoted"
 }

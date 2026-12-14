@@ -283,6 +283,7 @@ service or LOCAL is mounted.
 rclonex sync documents --dry-run
 rclonex sync documents notes -y
 rclonex sync notes --resync
+rclonex sync documents -- -v
 ```
 
 | Mode | Runs | Deletes |
@@ -305,11 +306,18 @@ not stop the others, and the exit status is 1 when any pair failed. `push`,
 unless `-y` or `--dry-run` is given. `--resync` is only allowed when every pair is `bisync`, and it is
 never added for you.
 
+Each pair's full rclone command is logged before it runs, and the plan shows
+it too. Arguments after `--` go to rclone unchanged, after rclonex's own and
+for every listed pair: `-- -v` shows what rclone did, and `-- --force` lets
+a `bisync` run past its max-delete check. See
+[advanced features](docs/advanced-features.md).
+
 ### mount and unmount
 
 ```bash
 rclonex mount photos
 rclonex mount photos --foreground
+rclonex mount photos -- --vfs-cache-mode=full
 rclonex unmount photos
 ```
 
@@ -317,7 +325,10 @@ rclonex unmount photos
 the background by default. LOCAL is created when missing and must be empty.
 `--foreground` keeps rclone in the foreground until Ctrl+C. `unmount` uses
 `fusermount3 -u` (or `fusermount -u`) and fails while files are open in the
-mount. Both refuse while the pair's service is active.
+mount. Both refuse while the pair's service is active. Arguments after `--`
+go to `rclone mount` unchanged, after the `MOUNT_*` settings, so they
+override them for that mount; `--daemon` is refused. The full rclone command
+is logged.
 
 **Stale mounts.** If rclone stops while something still uses LOCAL (for
 example Ctrl+C on `mount --foreground` while a shell is `cd`'d into it, or

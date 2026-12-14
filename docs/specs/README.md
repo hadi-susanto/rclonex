@@ -17,6 +17,7 @@ spec into shippable steps and fill in the details it leaves open.
 | 6 | ~~`feature/whiptail`~~ dropped (D37); `chore/drop-whiptail` | [06-whiptail.md](06-whiptail.md) | 5 |
 | 7 | `feature/mount-config` | [07-mount-config.md](07-mount-config.md) | 6 |
 | 8 | `feature/copy-move` | [08-copy-move.md](08-copy-move.md) | 7 |
+| 9a | `feature/rclone-passthrough` | [09a-rclone-passthrough.md](09a-rclone-passthrough.md) | 8 |
 
 ## Rules for every branch
 
@@ -111,3 +112,7 @@ that introduces them. Confirmed ones are marked.
 | D50 | **Confirmed.** The `LOCAL` rules (D3: not `/`, not `$HOME`) apply to every mode, including `copy-pull`, which deletes nothing. | 08 |
 | D51 | **Confirmed.** `move-push` and `move-pull` show the plan and ask for confirmation like `push`/`pull`, because they delete moved files from the source. `copy-push` and `copy-pull` do not ask, like `bisync`, although they overwrite destination files that differ. | 08 |
 | D52 | **Confirmed.** `lib/pairs.sh` owns the mode table (`PAIR_SYNC_MODES`, `pair_sync_mode_info` with `DIRECTION` and `DELETES`). Validation, `add`, `edit`, and `sync`'s confirmation, plan, and LOCAL check read it instead of comparing mode names. `rclone_sync_args` keeps its own `case`, because `rclone.sh` may not source `pairs.sh`. | 08 |
+| D53 | **Confirmed.** `sync` and `mount` pass every argument after `--` to rclone unchanged and in order; pairs come before `--`. Unknown options before `--` stay errors: there is no implicit passthrough, because rclonex cannot tell a flag's value from a pair name without rclone's flag table. | 09a |
+| D54 | **Confirmed.** The `--` args come after every argument rclonex builds (and after `RCLONE_ARG`, 09b), before `--daemon`, and go to every pair of a multi-pair `sync`. rclonex does not check them, and they do not change whether `sync` asks for confirmation. | 09a |
+| D55 | **Confirmed.** `mount` refuses `--daemon` and `--daemon=<value>` after `--` with exit 2, because rclonex chooses background or foreground itself. Other `--daemon-*` flags pass. `sync` refuses nothing. | 09a |
+| D56 | **Confirmed.** `sync` and `mount` log the full rclone command (`%q`-quoted, `rclone_command_line`), and the `sync` plan shows it under each pair, so extra flags are visible before confirming and easy to debug. `rclone_sync_args` and `rclone_mount_args` take an optional extra args array. | 09a |

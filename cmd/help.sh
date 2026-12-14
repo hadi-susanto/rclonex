@@ -165,7 +165,7 @@ EOF
 
 __help_sync() {
     cat <<'EOF'
-Usage: rclonex sync <pair>... [--dry-run] [--resync] [-y]
+Usage: rclonex sync <pair>... [--dry-run] [--resync] [-y] [-- <rclone args>...]
 
 Syncs each sync pair in its SYNC_MODE:
   push       rclone sync LOCAL REMOTE     (deletes extra files on REMOTE)
@@ -186,6 +186,11 @@ does not stop the others; the exit status is 1 when any pair failed.
 push, pull, move-push, and move-pull show the plan and ask for confirmation
 unless -y or --dry-run is given.
 
+Arguments after -- go to rclone unchanged, after rclonex's own, for every
+listed pair. They do not skip the confirmation; use rclonex's --dry-run
+and --resync rather than rclone's. Each pair's full rclone command is
+logged before it runs. See docs/advanced-features.md.
+
 Options:
   --dry-run     Pass --dry-run to rclone; nothing changes, no confirmation
   --resync      Pass --resync to bisync (needed on its first run); only
@@ -196,12 +201,14 @@ Examples:
   rclonex sync documents --dry-run
   rclonex sync documents photos -y
   rclonex sync notes --resync
+  rclonex sync documents -- -v
+  rclonex sync notes -- --force
 EOF
 }
 
 __help_mount() {
     cat <<'EOF'
-Usage: rclonex mount <pair> [--foreground]
+Usage: rclonex mount <pair> [--foreground] [-- <rclone args>...]
 
 Mounts the pair's REMOTE at LOCAL with rclone mount, using the pair's
 MOUNT_* settings (defaults from rclonex.conf). Only mount pairs, which have
@@ -215,6 +222,11 @@ With --foreground, Ctrl+C while something still uses LOCAL (a shell cd'd
 into it, an open file) makes rclone's unmount fail and leaves such a stale
 mount; the next 'rclonex mount' or 'rclonex unmount' clears it.
 
+Arguments after -- go to rclone unchanged, after rclonex's own, so they
+override the MOUNT_* settings for this mount. --daemon is refused: rclonex
+uses it unless --foreground is given. The full rclone command is logged.
+See docs/advanced-features.md.
+
 Options:
   --foreground  Stay in the foreground (rclone replaces this process);
                 stop with Ctrl+C. Used by systemd services.
@@ -222,6 +234,7 @@ Options:
 Examples:
   rclonex mount photos
   rclonex mount photos --foreground
+  rclonex mount photos -- --vfs-cache-mode=full
 EOF
 }
 
