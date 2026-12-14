@@ -42,11 +42,13 @@ one-off choices, which is what `--` is for.
 
 ### The logged command
 
-Before rclone runs, rclonex logs the full command with each argument quoted
-for the shell, so you can see what runs and copy it to try by hand:
+Before rclone runs, rclonex logs the direction, then the full command with
+each argument quoted for the shell, so you can see what runs and copy it to
+try by hand:
 
 ```text
-[INFO] [documents] bisync: rclone bisync /home/me/Documents onedrive:Documents -v
+[INFO] [documents] bisync /home/me/Documents ↔ onedrive:Documents
+[INFO] [documents] rclone bisync /home/me/Documents onedrive:Documents -v
 ```
 
 The confirmation plan of `sync` shows the same command under each pair, so

@@ -26,7 +26,7 @@ commands.
 | File | Change |
 |---|---|
 | `lib/rclone.sh` | `rclone_sync_args` and `rclone_mount_args` append an optional extra args array; `rclone_command_line` formats a command for logs (D56) |
-| `cmd/sync.sh` | `__parse_args` collects the args after `--` (D53); they reach every pair's command (D54); the plan and the run log show the full rclone command (D56); the plan's bisync arrow becomes `↔` |
+| `cmd/sync.sh` | `__parse_args` collects the args after `--` (D53); they reach every pair's command (D54); the plan and the run log show the full rclone command (D56); the bisync arrow becomes `↔` |
 | `cmd/mount.sh` | `__parse_args` collects the args after `--` (D53); `--daemon` among them exits 2 (D55); logs the full rclone command, background and foreground (D56) |
 | `cmd/help.sh` | `sync` and `mount` help: usage line, the `--` section, examples |
 | `docs/advanced-features.md` | new: passing rclone flags with `--` (spec 09b adds `RCLONE_ARG` to it) |
@@ -99,18 +99,22 @@ they came from.
 
 ### `sync` (D56)
 
-- The run log line `[pair] <mode> A → B` becomes
-  `[pair] <mode>: rclone sync /data/docs od:docs -v` (the full command,
-  `%q`-quoted, including `--dry-run` and the passed args).
+- The run log keeps its direction line `[pair] <mode> A → B` and adds the
+  full command on a second line, like `mount` (`%q`-quoted, including
+  `--dry-run` and the passed args):
+
+  ```text
+  [INFO] [docs] bisync /data/docs ↔ od:docs
+  [INFO] [docs] rclone bisync /data/docs od:docs -v
+  ```
+
 - The confirmation plan keeps its aligned summary line per pair and adds the
   full command on the next line, indented, so passed flags are visible
   before the user confirms.
-- The plan's `bisync` arrow changes from `⇄` (U+21C4) to `↔` (U+2194).
-  Many terminal fonts lack `⇄`, and the fallback glyph is drawn wider than
-  its one cell, so it covers the space before the destination. `↔` comes
-  from the same block as `→` and renders like it. The run log no longer has
-  an arrow, since it prints the command.
-- Existing tests that assert the old log line are updated.
+- The `bisync` arrow, in the plan and the run log, changes from `⇄`
+  (U+21C4) to `↔` (U+2194). Many terminal fonts lack `⇄`, and the fallback
+  glyph is drawn wider than its one cell, so it covers the space before the
+  destination. `↔` comes from the same block as `→` and renders like it.
 
 ### `mount` (D56)
 
@@ -161,7 +165,8 @@ A new user doc, linked from the README's command section:
   - `--` with nothing after it changes nothing;
   - the plan shows the full command under each pair, and `↔` for a bisync
     pair (the old `⇄` assertion updated);
-  - the run log shows the full command (old log assertions updated).
+  - the run log shows the direction line, with `↔` for bisync, then the
+    full command.
 - `test_mount.sh`:
   - the args come before `--daemon`;
   - `--foreground` execs with them;

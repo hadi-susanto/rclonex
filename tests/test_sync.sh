@@ -286,7 +286,7 @@ rclone lsf $__lsf_args od:
 rclone move $SANDBOX/mup od:mup
 rclone lsf $__lsf_args od:
 rclone move od:mdown $SANDBOX/mdown" "$(mock_calls rclone)"
-    assert_contains "$RUN_STDERR" "[INFO] [mdown] move-pull: rclone move od:mdown $SANDBOX/mdown"
+    assert_contains "$RUN_STDERR" "[INFO] [mdown] move-pull od:mdown → $SANDBOX/mdown"$'\n'"[INFO] [mdown] rclone move od:mdown $SANDBOX/mdown"
     assert_contains "$RUN_STDERR" "[ OK ] [cup] copy-push done"
 }
 
@@ -442,14 +442,14 @@ test_args_after_double_dash_never_skip_the_confirmation() {
     assert_no_mock_calls rclone
 }
 
-test_run_log_shows_the_full_quoted_command() {
+test_run_log_shows_the_direction_then_the_full_quoted_command() {
     __pair docs bisync $'FILTER_FROM=/data/my filters.txt\n'
     __remotes
 
     rclonex_run sync docs -- --bwlimit 2M
 
     assert_status 0
-    assert_contains "$RUN_STDERR" "[INFO] [docs] bisync: rclone bisync $SANDBOX/docs od:docs --filter-from /data/my\\ filters.txt --bwlimit 2M"
+    assert_contains "$RUN_STDERR" "[INFO] [docs] bisync $SANDBOX/docs ↔ od:docs"$'\n'"[INFO] [docs] rclone bisync $SANDBOX/docs od:docs --filter-from /data/my\\ filters.txt --bwlimit 2M"
 }
 
 test_plan_shows_the_full_command_under_each_pair() {

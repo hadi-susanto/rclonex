@@ -274,6 +274,7 @@ __sync_pair() {
     local command_line
     local name
     local mode
+    local arrow="→"
     local status=0
 
     pair_load "$pair" config || return 1
@@ -317,7 +318,13 @@ __sync_pair() {
 
     rclone_sync_args config "${sync_options_ref[DRY_RUN]}" "${sync_options_ref[RESYNC]}" rclone_args "$extra_name" || return 1
     rclone_command_line rclone_args command_line
-    log_info "[$pair] $mode: $command_line"
+
+    if [[ "${info[DIRECTION]}" == "both" ]]; then
+        arrow="↔"
+    fi
+
+    log_info "[$pair] $mode ${rclone_args[1]} $arrow ${rclone_args[2]}"
+    log_info "[$pair] $command_line"
 
     status=0
     rclone "${rclone_args[@]}" || status=$?
