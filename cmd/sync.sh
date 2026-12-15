@@ -175,16 +175,20 @@ __validate_options() {
 }
 
 # Prints the sync plan to stderr: one aligned line per pair, then the full
-# rclone command, indented (D56).
-# shellcheck disable=SC2034 # command_args is filled through a nameref
+# rclone command, indented (D56), with the pair's RCLONE_ARG values and the
+# arguments after "--".
+# shellcheck disable=SC2034 # command_args and run_args are used through namerefs
 __print_plan() {
     local options_name="$1"
     local extra_name="$2"
     shift 2
     local -n plan_options_ref="$options_name"
+    local -n plan_extra_ref="$extra_name"
     local -a pairs=("$@")
     local -a sides=()
     local -a command_args=()
+    local -a pair_args=()
+    local -a run_args=()
     local command_line
     local -A config=()
     local -A info=()
@@ -227,7 +231,8 @@ __print_plan() {
     index=0
 
     for pair in "${pairs[@]}"; do
-        pair_load "$pair" config
+        pair_load "$pair" config pair_args
+        run_args=("${pair_args[@]}" "${plan_extra_ref[@]}")
         mode="${config[SYNC_MODE]}"
         pair_sync_mode_info "$mode" info
         from="${sides[index]}"
@@ -254,30 +259,34 @@ __print_plan() {
 
         printf '  %-*s  %-*s  %-*s  %s  %s%s\n' "$width_pair" "$pair" "$width_mode" "$mode" "$width_from" "$from" "$arrow" "$to" "$note" >&2
 
-        rclone_sync_args config "${plan_options_ref[DRY_RUN]}" "${plan_options_ref[RESYNC]}" command_args "$extra_name"
+        rclone_sync_args config "${plan_options_ref[DRY_RUN]}" "${plan_options_ref[RESYNC]}" command_args run_args
         rclone_command_line command_args command_line
         printf '    %s\n' "$command_line" >&2
     done
 }
 
-# Syncs one pair, passing the extra rclone arguments last. Returns 1 when it
-# fails; the reason is logged.
-# shellcheck disable=SC2178 # options_ref is a nameref to the caller's array
+# Syncs one pair, passing its RCLONE_ARG values, then the arguments after
+# "--", last (D57). Returns 1 when it fails; the reason is logged.
+# shellcheck disable=SC2034,SC2178 # namerefs to the caller's arrays; run_args is read by name
 __sync_pair() {
     local options_name="$1"
     local extra_name="$2"
     local pair="$3"
     local -n sync_options_ref="$options_name"
+    local -n sync_extra_ref="$extra_name"
     local -A config=()
     local -A info=()
     local -a rclone_args=()
+    local -a pair_args=()
+    local -a run_args=()
     local command_line
     local name
     local mode
     local arrow="→"
     local status=0
 
-    pair_load "$pair" config || return 1
+    pair_load "$pair" config pair_args || return 1
+    run_args=("${pair_args[@]}" "${sync_extra_ref[@]}")
     mode="${config[SYNC_MODE]}"
     pair_sync_mode_info "$mode" info || return 1
     name="$(rclone_remote_name "${config[REMOTE]}")"
@@ -316,7 +325,7 @@ __sync_pair() {
         return 1
     fi
 
-    rclone_sync_args config "${sync_options_ref[DRY_RUN]}" "${sync_options_ref[RESYNC]}" rclone_args "$extra_name" || return 1
+    rclone_sync_args config "${sync_options_ref[DRY_RUN]}" "${sync_options_ref[RESYNC]}" rclone_args run_args || return 1
     rclone_command_line rclone_args command_line
 
     if [[ "${info[DIRECTION]}" == "both" ]]; then
