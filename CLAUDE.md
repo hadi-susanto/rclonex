@@ -13,7 +13,7 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | File | Scope |
 |---|---|
 | `AGENTS.md` | Global Bash rules: strict mode, `main()` structure, guard clauses, blank line before `return`/`exit`, function docs, `1`/`0` booleans, safety, validation |
-| `cmd/AGENTS.md` | `rclonex` router and `cmd/*.sh`: `__parse_args` → help → `__validate_options` → `main`, `CMD` sub-actions, `exec bash` routing, confirmation, exit codes 0/1/2, command parts (`cmd/<command>/*.sh`) |
+| `cmd/AGENTS.md` | `rclonex` router and `cmd/*.sh`: `__parse_args` → help → `__validate_options` → `main`, `CMD` sub-actions, `exec bash` routing, confirmation, exit codes 0/1/2, sub-commands (`cmd/<command>/<action>.sh`), command parts |
 | `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh`, no `exit`, results through namerefs |
 | `tests/AGENTS.md` | Test suite: runner, sandbox, mocks, asserts, one file per area, Ctrl+C handling |
 | `README.md` | User docs landing page: requirements, install, quick start, links to `docs/`, safety notes |
@@ -21,7 +21,7 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | `docs/commands.md` | User docs: every command, its options, and exit codes |
 | `docs/services.md` | User docs: mount pairs as systemd user services |
 | `docs/advanced-features.md` | User docs for advanced use: passing rclone flags with `--` and `RCLONE_ARG` |
-| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D66) |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D67) |
 
 Status: new project. This file is the design spec until the code exists. Once a
 part is implemented the source is authoritative: update this file and the
@@ -54,7 +54,8 @@ cmd/add.sh  remove.sh  edit.sh   # manage pairs.d and rclonex.conf
 cmd/edit/interactive.sh  # part of edit.sh: the interactive edit
 cmd/sync.sh              # push | pull | bisync | copy-* | move-*
 cmd/mount.sh  unmount.sh # foreground/background mount of a pair
-cmd/service.sh           # enable | disable | status | restart <pair>
+cmd/service.sh           # router: enable | disable | status | restart <pair>
+cmd/service/<action>.sh  # one sub-command per action (enable, disable, ...)
 cmd/check.sh             # doctor: rclone, fuse, remotes, linger, stale units
 lib/log.sh  lib/color.sh
 lib/prompt.sh            # console prompts (read): ask_text, ask_confirm, ask_choice

@@ -2,8 +2,9 @@
 
 This directory contains the rclonex command scripts: the router `main.sh` and
 one dedicated script per command (`list.sh`, `sync.sh`, `service.sh`, ...). A
-large command may split its private helpers into part files under
-`cmd/<command>/` (see Command Parts).
+command with actions may route each action to its own sub-command script
+under `cmd/<command>/` (see Sub-commands), and a large command may split its
+private helpers into part files there (see Command Parts).
 
 The root `AGENTS.md` rules apply here too. This file adds the rules specific to
 command scripts.
@@ -178,7 +179,8 @@ Argument parsing must not:
 
 The router and any command with sub-actions store the selected action in
 `options_ref[CMD]`. `service.sh` is one (`enable`, `disable`, `status`,
-`restart`). Once `CMD` is set it must not be replaced:
+`restart`); it only picks the action and runs its sub-command (see
+Sub-commands). Once `CMD` is set it must not be replaced:
 
 ```bash
 enable | disable | status | restart)
@@ -339,6 +341,32 @@ Command-specific helpers use the `__` prefix (`__parse_args`,
 when it only organizes that command. Move it to `lib/` as soon as a second
 command needs it, instead of copying it.
 
+## Sub-commands
+
+A command whose actions share little (`service enable|disable|status|restart`)
+gives each action its own script, `cmd/<command>/<action>.sh` (D67). The
+folder is named after the command.
+
+* The command script (`cmd/service.sh`) is a router. Its `__parse_args`
+  takes the first argument before `--` that is not an option as the action,
+  stores it in `CMD`, and refuses a second action word, so a pair named like
+  an action goes after `--`. It passes every other argument on unchanged and
+  in order, `--` included, so an option may come before the action
+  (`service --porcelain status`). `-h`/`--help` before the action, or no
+  action, is handled by the router.
+* `main` lists every action in its `case` and runs
+  `exec bash "$RCLONEX_CMD/<command>/<action>.sh" "${args[@]}"`. The path is
+  built only from a listed action, never from user input.
+* A sub-command is a full command script: shebang, strict mode, its own
+  libraries, `__parse_args` with only its own options, help (the command's
+  help page, `exec bash "$RCLONEX_CMD/help.sh" <command>`),
+  `__validate_options`, `main`, and `main "$@"`. Its header comment names
+  the command line it implements and that it is started by the router.
+* Code that two sub-commands need goes to `lib/`, as for two commands
+  (for example `pair_require_kind`, `unit_require_manager`,
+  `unit_journal_hint`). A sub-command never sources another one.
+* A sub-command is run only by its router: `cmd/main.sh` never lists it.
+
 ## Command Parts
 
 When a command script grows past what reads comfortably (around 500 lines)
@@ -366,6 +394,7 @@ under a folder named after the command, for example
 * A part is never shared between commands. Code a second command needs goes
   to `lib/`. The router never runs a part, because it only runs the commands
   it lists.
+* A command folder holds either parts or sub-commands, never both.
 
 ## Return Codes
 
