@@ -19,6 +19,7 @@ spec into shippable steps and fill in the details it leaves open.
 | 8 | `feature/copy-move` | [08-copy-move.md](08-copy-move.md) | 7 |
 | 9a | `feature/rclone-passthrough` | [09a-rclone-passthrough.md](09a-rclone-passthrough.md) | 8 |
 | 9b | `feature/rclone-arg` | [09b-rclone-arg.md](09b-rclone-arg.md) | 9a |
+| 10 | `docs/split-readme` | [10-docs-split.md](10-docs-split.md) | 9b |
 
 ## Rules for every branch
 
@@ -33,7 +34,8 @@ spec into shippable steps and fill in the details it leaves open.
   units), when the libraries that own that state exist.
 - When a branch pins down behavior that `CLAUDE.md` leaves open, update
   `CLAUDE.md` in the same branch. `README.md` is written in step 5 and kept in
-  sync after that.
+  sync after that; from step 10 the user docs are `README.md` plus
+  `docs/*.md` (D66).
 - Commits are unsigned and authored by hadi-susanto (set in the repo's local
   git config).
 
@@ -48,7 +50,8 @@ spec into shippable steps and fill in the details it leaves open.
    - Mocks first on `PATH` that log their arguments, which tests assert on.
    - No real remote, mount, or systemd change. See `tests/AGENTS.md`.
 4. CI is green on the PR.
-5. `CLAUDE.md` (and `README.md` from step 5) match the new behavior.
+5. `CLAUDE.md` and the user docs (`README.md` from step 5, `docs/*.md` from
+   step 10) match the new behavior.
 6. The diff has no unrelated changes.
 
 Commits within a branch should be small. An intermediate commit may fail the
@@ -126,3 +129,4 @@ that introduces them. Confirmed ones are marked.
 | D63 | **Confirmed.** `docs/advanced-features.md` (created in 09a for `--`) gets an `RCLONE_ARG` section: format, precedence (including the same flag in `RCLONE_ARG` and after `--`), which command gets the flags, the `--daemon` warning, logging, and the steps after a hand edit (`check`, `service restart`, `sync --dry-run`). | 09b |
 | D64 | **Confirmed.** `list` adds a last `ARGS` column with the number of `RCLONE_ARG` lines (`-` for none); `--porcelain` appends it as the 8th field (`0` for none). The flags themselves are shown by `edit` and `check`. | 09b |
 | D65 | **Confirmed.** Interactive `edit` lists a pair's `RCLONE_ARG` values read-only before the prompts. Adding or removing `SYNC_MODE` on a pair with args saves and warns that the args must fit the new command; it is not refused. | 09b |
+| D66 | **Confirmed.** User docs are split by topic: `README.md` stays the landing page (requirements, install, quick start, links, safety notes) and the details move to lowercase `docs/configuration.md`, `docs/commands.md`, and `docs/services.md`; `docs/advanced-features.md` stays where it is. A new feature gets its own page (`docs/<feature>.md`). `tests/test_docs.sh` (renamed from `test_readme.sh`, D21) runs the `rclonex` examples of every user doc and checks their relative links and anchors. | 10 |

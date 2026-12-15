@@ -16,14 +16,18 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | `cmd/AGENTS.md` | `rclonex` router and `cmd/*.sh`: `__parse_args` → help → `__validate_options` → `main`, `CMD` sub-actions, `exec bash` routing, confirmation, exit codes 0/1/2, command parts (`cmd/<command>/*.sh`) |
 | `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh`, no `exit`, results through namerefs |
 | `tests/AGENTS.md` | Test suite: runner, sandbox, mocks, asserts, one file per area, Ctrl+C handling |
-| `README.md` | User docs: install, quick start, config format, commands |
-| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D65) |
+| `README.md` | User docs landing page: requirements, install, quick start, links to `docs/`, safety notes |
+| `docs/configuration.md` | User docs: config directory, pair file format and keys, pair kinds, `rclonex.conf`, environment variables |
+| `docs/commands.md` | User docs: every command, its options, and exit codes |
+| `docs/services.md` | User docs: mount pairs as systemd user services |
 | `docs/advanced-features.md` | User docs for advanced use: passing rclone flags with `--` and `RCLONE_ARG` |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D66) |
 
 Status: new project. This file is the design spec until the code exists. Once a
-part is implemented the source is authoritative: update this file and
-`README.md` whenever behavior changes. Out of scope for now: integration with
-SysKit or Mint Provisioner (no modules, no shared libs, no registry files).
+part is implemented the source is authoritative: update this file and the
+user docs (`README.md`, `docs/*.md`) whenever behavior changes. Out of scope
+for now: integration with SysKit or Mint Provisioner (no modules, no shared
+libs, no registry files).
 
 ## Safety
 
@@ -40,7 +44,9 @@ The general rules are in `AGENTS.md`. Specific to this project:
 ```
 rclonex                  # entrypoint: resolve root, export, exec cmd/main.sh
 install.sh               # bootstrap: clone from GitHub, link into ~/.local/bin
-README.md                # user docs: install, quick start, config, commands
+README.md                # user docs landing page: install, quick start, links
+docs/*.md                # user docs: configuration, commands, services, advanced
+docs/specs/              # per-branch implementation specs
 cmd/main.sh              # __parse_args + explicit case dispatch
 cmd/help.sh
 cmd/list.sh              # pairs + mount/service state
@@ -262,7 +268,9 @@ Follow the checklist in `AGENTS.md`. In addition:
   touching real tools. See `tests/AGENTS.md`.
 - CI (`.github/workflows/ci.yml`) runs `shellcheck -x` and `tests/run.sh`
   on every push and pull request.
-- Check `README.md` and this file against the change.
+- Check the user docs (`README.md`, `docs/*.md`) and this file against the
+  change. `tests/test_docs.sh` runs their `rclonex` examples and checks
+  their relative links.
 
 ## Suggested implementation order
 
