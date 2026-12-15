@@ -517,6 +517,36 @@ unit_manager_available() {
 }
 
 ##
+# unit_require_manager
+#
+# Logs an error when the systemd user manager cannot be reached.
+#
+# Returns:
+#   1 when the manager cannot be reached.
+#
+unit_require_manager() {
+    if ! unit_manager_available; then
+        log_error "Cannot reach the systemd user manager (systemctl --user); log in to a session, or enable linger for SSH use"
+
+        return 1
+    fi
+}
+
+##
+# unit_journal_hint <pair>
+#
+# Logs where to read the journal of a pair's unit.
+#
+# Parameters:
+#   pair    Pair ID.
+#
+unit_journal_hint() {
+    local pair="$1"
+
+    log_info "[$pair] see 'journalctl --user -u $(unit_name "$pair")' for details"
+}
+
+##
 # unit_manager_env <name> <result_name>
 #
 # Reads one variable from the user manager's environment.

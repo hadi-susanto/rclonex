@@ -367,9 +367,55 @@ test_usage_errors() {
 }
 
 test_help_forms() {
-    rclonex_run service --help
+    local args
+
+    for args in "--help" "-h" "enable --help" "status -h" "disable photos --help" "restart -h"; do
+        # shellcheck disable=SC2086 # split the forms on purpose
+        rclonex_run service $args
+        assert_status 0
+        assert_contains "$RUN_STDOUT" "Usage: rclonex service enable|disable|restart <pair>"
+    done
+
+    assert_no_mock_calls systemctl
+}
+
+test_options_may_come_before_the_action() {
+    __pair a
+    __env
+    rclonex_run service enable a
+
+    rclonex_run service --porcelain status
+
     assert_status 0
-    assert_contains "$RUN_STDOUT" "Usage: rclonex service enable|disable|restart <pair>"
+    assert_contains "$RUN_STDOUT" $'a\t'
+}
+
+test_a_pair_named_like_an_action_goes_after_double_dash() {
+    __pair status
+    __env
+
+    rclonex_run service enable -- status
+
+    assert_status 0
+    assert_file "$(__unit status)"
+}
+
+test_each_action_accepts_only_its_options() {
+    __pair photos
+
+    rclonex_run service enable photos --porcelain
+    assert_status 2
+    assert_contains "$RUN_STDERR" "Unknown option: --porcelain"
+
+    rclonex_run service status a b
+    assert_status 2
+    assert_contains "$RUN_STDERR" "service status takes at most one pair"
+
+    rclonex_run service restart
+    assert_status 2
+    assert_contains "$RUN_STDERR" "service restart takes one pair"
+
+    assert_no_mock_calls systemctl
 }
 
 test_enable_clears_a_stale_local() {
