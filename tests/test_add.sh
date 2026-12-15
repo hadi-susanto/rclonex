@@ -21,6 +21,8 @@ REMOTE="onedrive:Documents"
 LOCAL="~/Documents"
 SYNC_MODE="bisync"' "$(cat "$(__pair_file docs)")"
     assert_not_contains "$RUN_STDERR" "does not exist"
+    assert_contains "$RUN_STDERR" "[INFO] Advanced: extra rclone flags go in $(__pair_file docs) as RCLONE_ARG lines, edited by hand (see docs/advanced-features.md)"
+    assert_not_contains "$(cat "$(__pair_file docs)")" "RCLONE_ARG"
 }
 
 test_sync_mode_is_optional_without_terminal() {

@@ -122,6 +122,13 @@ __validate_options() {
         return 2
     fi
 
+    # RCLONE_ARG may repeat, so it has no KEY=VALUE form (D60).
+    if (( ! options_ref[GLOBAL] )) && [[ -n "${options_ref[CHANGE:$PAIR_ARG_KEY]+set}" ]]; then
+        log_error "$PAIR_ARG_KEY is edited by hand in $(pair_file "${args_ref[0]}") (one flag per line)"
+
+        return 2
+    fi
+
     if (( options_ref[CHANGES] )); then
         __validate_changes "$options_name" || return 2
 
@@ -290,6 +297,45 @@ __warn_active_services() {
     fi
 }
 
+# Lists the pair's RCLONE_ARG values read-only before the prompts (D65).
+__show_rclone_args() {
+    local pair="$1"
+    local file="$2"
+    shift 2
+
+    if (( $# == 0 )); then
+        return 0
+    fi
+
+    log_info "[$pair] extra rclone flags ($PAIR_ARG_KEY, edited by hand in ${file/#"$HOME"\//\~/}):"
+    printf '         %q\n' "$@" >&2
+}
+
+# Warns when a change of pair kind keeps RCLONE_ARG values that were written
+# for the other rclone command (D65).
+__warn_kind_change() {
+    local pair="$1"
+    local old_mode="$2"
+    local new_mode="$3"
+    local count="$4"
+    local kind="mount"
+
+    if (( count == 0 )); then
+        return 0
+    fi
+
+    # Only adding or removing SYNC_MODE changes the kind.
+    if [[ -n "$old_mode" && -n "$new_mode" ]] || [[ -z "$old_mode" && -z "$new_mode" ]]; then
+        return 0
+    fi
+
+    if [[ -n "$new_mode" ]]; then
+        kind="sync"
+    fi
+
+    log_warn "[$pair] has $count $PAIR_ARG_KEY line(s); check they fit the new $kind command"
+}
+
 __cleanup() {
     if [[ -n "$__edit_tmp" ]]; then
         rm -f -- "$__edit_tmp"
@@ -303,10 +349,13 @@ main() {
     local -A current=()
     local -A answers=()
     local -A changes=()
+    local -a pair_args=()
     local pair=""
     local file
     local name
     local keys_name=PAIR_KEYS
+    local args_name=""
+    local new_mode
     local key
     local status
 
@@ -329,6 +378,7 @@ main() {
         pair="${args[0]}"
         file="$(pair_file "$pair")"
         name="pair $pair"
+        args_name=pair_args
     fi
 
     if ! __edit_tmp="$(mktemp "${file%/*}/.${file##*/}.edit.XXXXXX")"; then
@@ -337,7 +387,7 @@ main() {
         return 1
     fi
 
-    if ! pair_read_values "$file" current "$keys_name"; then
+    if ! pair_read_values "$file" current "$keys_name" "$args_name"; then
         log_error "Fix $file by hand, then run 'rclonex check${pair:+ $pair}'"
 
         return 1
@@ -353,6 +403,7 @@ main() {
         status=0
 
         if [[ -n "$pair" ]]; then
+            __show_rclone_args "$pair" "$file" "${pair_args[@]}"
             __ask_pair "$pair" answers || status=$?
         else
             __ask_global answers || status=$?
@@ -402,9 +453,23 @@ main() {
 
     if [[ -z "$pair" ]]; then
         __warn_active_services
-    elif unit_is_active "$pair"; then
+
+        return 0
+    fi
+
+    new_mode="${current[SYNC_MODE]:-}"
+
+    if [[ -n "${changes[SYNC_MODE]+set}" ]]; then
+        new_mode="${changes[SYNC_MODE]}"
+    fi
+
+    __warn_kind_change "$pair" "${current[SYNC_MODE]:-}" "$new_mode" "${#pair_args[@]}"
+
+    if unit_is_active "$pair"; then
         log_warn "[$pair] its service is running; run 'rclonex service restart $pair' to apply the change"
     fi
+
+    log_info "Advanced: extra rclone flags go in $file as $PAIR_ARG_KEY lines, edited by hand (see docs/advanced-features.md)"
 }
 
 trap '__cleanup' EXIT
