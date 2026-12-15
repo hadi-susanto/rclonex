@@ -1,0 +1,187 @@
+# Commands
+
+Every command accepts `-h`/`--help`, and `rclonex help <command>` shows the
+same text. Exit codes: `0` success, `1` failure or a declined confirmation,
+`2` usage error, unknown pair, or a confirmation needed without a terminal.
+`-y`/`--yes` skips confirmations.
+
+| Command | Does |
+|---|---|
+| [`list`](#list) | Shows every pair with its mount and service state |
+| [`add`](#add) | Creates a pair file |
+| [`edit`](#edit) | Changes a pair file or `rclonex.conf` |
+| [`remove`](#remove) | Deletes a pair file |
+| [`sync`](#sync) | Runs a sync pair: push, pull, bisync, copy, or move |
+| [`mount`, `unmount`](#mount-and-unmount) | Mounts a mount pair once, or unmounts it |
+| [`service`](#service) | Runs a mount pair permanently as a systemd user service |
+| [`check`](#check) | Read-only health check |
+
+Pair files and their keys are described in
+[Configuration](configuration.md).
+
+## list
+
+```bash
+rclonex list
+rclonex list --porcelain | cut -f1
+```
+
+Shows each pair's remote, local directory, sync mode, whether LOCAL is
+mounted (`yes`, `no`, or `stale`, see [stale mounts](#stale-mounts)), its
+service state, and how many `RCLONE_ARG` lines it has (`ARGS`).
+`--porcelain` prints tab-separated rows with no header or colors: pair,
+remote, local, sync mode, mounted, enabled, active, args count. New columns
+are only ever appended.
+
+## add
+
+```bash
+rclonex add documents
+rclonex add documents -r onedrive:Documents -l ~/Documents -s bisync
+rclonex add photos --remote onedrive:Pictures --local ~/Photos --sync-mode none
+rclonex add photos -r onedrive:Pictures -l ~/Photos --vol-name Photos --cache-mode full
+```
+
+Creates `pairs.d/<pair>.conf`. On a terminal it asks for anything missing;
+without one, `--remote` and `--local` are required. Options: `-r/--remote`,
+`-l/--local`, `-s/--sync-mode` (`push`, `pull`, `bisync`, `copy-push`,
+`copy-pull`, `move-push`, `move-pull`, or `none` for a mount pair), and
+`-f/--filter-from`. It never overwrites an existing pair.
+
+Mount pairs also take `--vol-name`, `--cache-mode`, `--cache-dir`,
+`--cache-max-size`, and `--cache-max-age` (the `MOUNT_*` keys). They are
+refused together with any sync mode, and without `-s` they make a
+mount pair. On a terminal, a mount pair added without them gets the question
+"Customize mount settings?"; an empty answer leaves that key out of the file,
+so it keeps following `rclonex.conf`.
+
+## edit
+
+```bash
+rclonex edit photos --set MOUNT_VOL_NAME=Photos --unset MOUNT_CACHE_MODE
+rclonex edit --global --set MOUNT_CACHE_MAX_SIZE=5G
+```
+
+`rclonex edit <pair>` on its own asks for every key with its current value
+already typed in: Enter keeps it, editing changes it, and clearing the line
+unsets it, so it falls back to `rclonex.conf` or the built-in default. Mount
+settings are asked only for mount pairs, and choosing a sync mode removes
+them. It lists the changes and asks before saving.
+
+- `--set KEY=VALUE` and `--unset KEY` change keys without prompting, for
+  scripts (no terminal needed). `--set KEY=` with an empty value also unsets.
+- `-g`/`--global` edits `rclonex.conf` the same two ways. A missing file is
+  first created from a template that lists every key, commented out with its
+  default, so it changes nothing until you set a value.
+
+The file is replaced only when the result is valid, and comments and the
+order of the other lines are kept. `edit` refuses to add `SYNC_MODE` to a
+pair that has a service. A running service keeps the old settings until
+`rclonex service restart <pair>`; `edit --global` lists every pair whose
+service is running.
+
+There is no editor mode: to change comments or edit freely, open the file
+(`pairs.d/<pair>.conf` or `rclonex.conf`) in any editor, then run
+`rclonex check <pair>`. `check` reports a broken file, and a sync pair that
+still has a service.
+
+## remove
+
+```bash
+rclonex remove photos -y
+```
+
+Deletes the pair file after a confirmation (skipped with `-y`). Files in
+LOCAL and on the remote are not touched. It refuses while the pair has a
+service or LOCAL is mounted.
+
+## sync
+
+```bash
+rclonex sync documents --dry-run
+rclonex sync documents notes -y
+rclonex sync notes --resync
+rclonex sync documents -- -v
+```
+
+| Mode | Runs | Deletes |
+|---|---|---|
+| `push` | `rclone sync LOCAL REMOTE` | extra files on REMOTE |
+| `pull` | `rclone sync REMOTE LOCAL` | extra files in LOCAL |
+| `bisync` | `rclone bisync LOCAL REMOTE` | deletions are copied both ways |
+| `copy-push` | `rclone copy LOCAL REMOTE` | nothing |
+| `copy-pull` | `rclone copy REMOTE LOCAL` | nothing |
+| `move-push` | `rclone move LOCAL REMOTE` | moved files in LOCAL |
+| `move-pull` | `rclone move REMOTE LOCAL` | moved files on REMOTE |
+
+`copy` and `move` never delete extra files on the destination, but like
+`sync` they overwrite destination files that differ. `move` keeps the
+source's directories, now empty.
+
+Each remote is checked first (configured and reachable). A failing pair does
+not stop the others, and the exit status is 1 when any pair failed. `push`,
+`pull`, `move-push`, and `move-pull` show the plan and ask for confirmation
+unless `-y` or `--dry-run` is given. `--resync` is only allowed when every pair is `bisync`, and it is
+never added for you.
+
+Each pair's full rclone command is logged before it runs, and the plan shows
+it too. A pair's `RCLONE_ARG` lines come after rclonex's own arguments.
+Arguments after `--` go to rclone unchanged, last, for every listed pair: `-- -v` shows what rclone did, and `-- --force` lets
+a `bisync` run past its max-delete check. See
+[advanced features](advanced-features.md).
+
+## mount and unmount
+
+```bash
+rclonex mount photos
+rclonex mount photos --foreground
+rclonex mount photos -- --vfs-cache-mode=full
+rclonex unmount photos
+```
+
+`mount` mounts a mount pair at LOCAL with the pair's `MOUNT_*` settings, in
+the background by default. LOCAL is created when missing and must be empty.
+`--foreground` keeps rclone in the foreground until Ctrl+C. `unmount` uses
+`fusermount3 -u` (or `fusermount -u`) and fails while files are open in the
+mount. Both refuse while the pair's service is active. Arguments after `--`
+go to `rclone mount` unchanged, after the `MOUNT_*` settings, so they
+override them for that mount; `--daemon` is refused. The full rclone command
+is logged.
+
+### Stale mounts
+
+If rclone stops while something still uses LOCAL (for
+example Ctrl+C on `mount --foreground` while a shell is `cd`'d into it, or
+rclone crashing), rclone's unmount fails and the mount stays behind with
+nothing serving it: any access fails with `Transport endpoint is not
+connected`. `list` shows such a pair as `stale` and `check` warns about it.
+The next `rclonex mount`, `rclonex unmount`, or service start clears it
+(`fusermount3 -u`, then a lazy `-uz` when it is still busy, which is safe
+because no rclone process is left to flush writes).
+
+## service
+
+```bash
+rclonex service enable photos
+rclonex service status
+rclonex service status --porcelain
+rclonex service restart photos
+rclonex service disable photos
+```
+
+Runs a mount pair permanently. See [Services](services.md).
+
+## check
+
+```bash
+rclonex check
+rclonex check documents --offline
+```
+
+A read-only health check that prints one `OK`, `WARN`, `FAIL`, `SKIP`, or
+`INFO` line per check. It covers rclone and its version, `fusermount3`, the
+config files, each pair's remote (configured and reachable; `--offline` skips
+the network), LOCAL, and `FILTER_FROM`, plus services: the user manager, each
+unit, orphan units, sync pairs that still have a service, linger, and the
+manager's `PATH` and `RCLONE_CONFIG`. Run it after editing a file by hand.
+It exits 1 when any check fails.

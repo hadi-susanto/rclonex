@@ -24,7 +24,8 @@ one-off choices, which is what `--` is for.
   never read as a pair or as a rclonex option. A flag and its value may be
   separate (`--bwlimit 2M`) or joined (`--bwlimit=2M`).
 - **Which command gets them.** A sync pair passes them to its `sync`,
-  `bisync`, `copy`, or `move` command (see the mode table in the README).
+  `bisync`, `copy`, or `move` command (see the
+  [mode table](commands.md#sync)).
   A mount pair passes them to `rclone mount`.
 - **Order.** They come after every argument rclonex builds. rclone uses the
   last value of a flag that takes one, so `-- --vfs-cache-mode=full`
