@@ -19,25 +19,25 @@ test_no_pairs_prints_hint_on_stderr_only() {
 
 test_table_shows_pairs_with_header() {
     __put docs $'REMOTE=onedrive:Documents\nLOCAL=~/Documents\nSYNC_MODE=bisync\n'
-    __put photos $'REMOTE=gdrive:Photos\nLOCAL=/data/photos\n'
+    __put photos $'REMOTE=gdrive:Photos\nLOCAL=/data/photos\nRCLONE_ARG=--read-only\nRCLONE_ARG=-v\n'
 
     rclonex_run list
 
     assert_status 0
-    assert_eq "PAIR    REMOTE              LOCAL         SYNC    MOUNTED  ENABLED  ACTIVE
-docs    onedrive:Documents  ~/Documents   bisync  no       -        -
-photos  gdrive:Photos       /data/photos  -       no       -        -" "$RUN_STDOUT"
+    assert_eq "PAIR    REMOTE              LOCAL         SYNC    MOUNTED  ENABLED  ACTIVE  ARGS
+docs    onedrive:Documents  ~/Documents   bisync  no       -        -       -
+photos  gdrive:Photos       /data/photos  -       no       -        -       2" "$RUN_STDOUT"
 }
 
 test_porcelain_is_tab_separated_raw_and_uncolored() {
     __put docs $'REMOTE=onedrive:Documents\nLOCAL=~/Documents\nSYNC_MODE=bisync\n'
-    __put photos $'REMOTE=gdrive:Photos\nLOCAL=/data/photos\n'
+    __put photos $'REMOTE=gdrive:Photos\nLOCAL=/data/photos\nRCLONE_ARG=--read-only\n'
     export FORCE_COLOR=1
 
     rclonex_run list --porcelain
 
     assert_status 0
-    assert_eq "docs"$'\t'"onedrive:Documents"$'\t'"$HOME/Documents"$'\t'"bisync"$'\t'"no"$'\t-\t-\n'"photos"$'\t'"gdrive:Photos"$'\t'"/data/photos"$'\t'$'\t'"no"$'\t-\t-' "$RUN_STDOUT"
+    assert_eq "docs"$'\t'"onedrive:Documents"$'\t'"$HOME/Documents"$'\t'"bisync"$'\t'"no"$'\t-\t-\t0\n'"photos"$'\t'"gdrive:Photos"$'\t'"/data/photos"$'\t'$'\t'"no"$'\t-\t-\t1' "$RUN_STDOUT"
     assert_not_contains "$RUN_STDOUT" $'\e['
 }
 
@@ -57,7 +57,7 @@ test_invalid_pair_is_skipped_with_warning() {
     rclonex_run list --porcelain
 
     assert_status 0
-    assert_eq "good"$'\t'"od:"$'\t'"/data/good"$'\t'$'\t'"no"$'\t-\t-' "$RUN_STDOUT"
+    assert_eq "good"$'\t'"od:"$'\t'"/data/good"$'\t'$'\t'"no"$'\t-\t-\t0' "$RUN_STDOUT"
     assert_contains "$RUN_STDERR" "[WARN] [bad] invalid"
     assert_contains "$RUN_STDERR" "LOCAL is required"
 }
@@ -99,7 +99,7 @@ test_mounted_column_shows_yes() {
 
     rclonex_run list --porcelain
 
-    assert_eq "docs"$'\t'"od:"$'\t'"/data/docs"$'\t'$'\t'"yes"$'\t-\t-' "$RUN_STDOUT"
+    assert_eq "docs"$'\t'"od:"$'\t'"/data/docs"$'\t'$'\t'"yes"$'\t-\t-\t0' "$RUN_STDOUT"
 }
 
 test_service_columns_show_unit_state() {
@@ -112,7 +112,7 @@ test_service_columns_show_unit_state() {
 
     rclonex_run list --porcelain
 
-    assert_eq "docs"$'\t'"od:"$'\t'"/data/docs"$'\t\tno\t-\t-\n'"photos"$'\t'"od:"$'\t'"/data/photos"$'\t\tno\tenabled\tactive' "$RUN_STDOUT"
+    assert_eq "docs"$'\t'"od:"$'\t'"/data/docs"$'\t\tno\t-\t-\t0\n'"photos"$'\t'"od:"$'\t'"/data/photos"$'\t\tno\tenabled\tactive\t0' "$RUN_STDOUT"
 }
 
 test_service_columns_show_question_marks_without_manager() {
@@ -123,7 +123,7 @@ test_service_columns_show_question_marks_without_manager() {
 
     rclonex_run list --porcelain
 
-    assert_eq "photos"$'\t'"od:"$'\t'"/data/photos"$'\t\tno\t?\t?' "$RUN_STDOUT"
+    assert_eq "photos"$'\t'"od:"$'\t'"/data/photos"$'\t\tno\t?\t?\t0' "$RUN_STDOUT"
 }
 
 test_mounted_column_shows_stale() {
@@ -132,7 +132,7 @@ test_mounted_column_shows_stale() {
 
     rclonex_run list --porcelain
 
-    assert_eq "docs"$'\t'"od:"$'\t'"/data/docs"$'\t'$'\t'"stale"$'\t-\t-' "$RUN_STDOUT"
+    assert_eq "docs"$'\t'"od:"$'\t'"/data/docs"$'\t'$'\t'"stale"$'\t-\t-\t0' "$RUN_STDOUT"
 }
 
 main() {

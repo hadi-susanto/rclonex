@@ -129,6 +129,7 @@ main() {
     local -a rows=()
     local pair
     local mounted
+    local args_shown
     local manager=-1
     local -A state=()
 
@@ -148,12 +149,13 @@ main() {
         return 0
     fi
 
-    rows=($'PAIR\tREMOTE\tLOCAL\tSYNC\tMOUNTED\tENABLED\tACTIVE')
+    rows=($'PAIR\tREMOTE\tLOCAL\tSYNC\tMOUNTED\tENABLED\tACTIVE\tARGS')
 
     for pair in "${pairs[@]}"; do
         local -A config=()
+        local -a pair_args=()
 
-        if ! pair_load "$pair" config; then
+        if ! pair_load "$pair" config pair_args; then
             log_warn "[$pair] invalid, fix it with 'rclonex edit $pair'"
             continue
         fi
@@ -168,11 +170,18 @@ main() {
         __service_state "$pair" manager state
 
         if (( options[PORCELAIN] )); then
-            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pair" "${config[REMOTE]}" "${config[LOCAL]}" "${config[SYNC_MODE]}" "$mounted" "${state[ENABLED]}" "${state[ACTIVE]}"
+            # ARGS is appended, so scripts reading the first seven fields keep working (D64).
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pair" "${config[REMOTE]}" "${config[LOCAL]}" "${config[SYNC_MODE]}" "$mounted" "${state[ENABLED]}" "${state[ACTIVE]}" "${#pair_args[@]}"
             continue
         fi
 
-        rows+=("$pair"$'\t'"${config[REMOTE]}"$'\t'"$(__display_path "${config[LOCAL]}")"$'\t'"${config[SYNC_MODE]:--}"$'\t'"$mounted"$'\t'"${state[ENABLED]}"$'\t'"${state[ACTIVE]}")
+        args_shown="${#pair_args[@]}"
+
+        if (( args_shown == 0 )); then
+            args_shown="-"
+        fi
+
+        rows+=("$pair"$'\t'"${config[REMOTE]}"$'\t'"$(__display_path "${config[LOCAL]}")"$'\t'"${config[SYNC_MODE]:--}"$'\t'"$mounted"$'\t'"${state[ENABLED]}"$'\t'"${state[ACTIVE]}"$'\t'"$args_shown")
     done
 
     if (( ! options[PORCELAIN] && ${#rows[@]} > 1 )); then
