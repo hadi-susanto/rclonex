@@ -738,6 +738,59 @@ test_file_keys_ignore_rclone_arg() {
     assert_eq "REMOTE LOCAL" "${keys[*]}"
 }
 
+# --- pair_require_kind -----------------------------------------------------
+
+test_require_kind_loads_a_pair_of_that_kind() {
+    local -A config=()
+
+    __put photos.conf $'REMOTE=od:Photos\nLOCAL=/srv/photos\n'
+    __put docs.conf $'REMOTE=od:Docs\nLOCAL=/srv/docs\nSYNC_MODE=push\n'
+    use_lib pairs
+
+    run_cmd pair_require_kind photos mount config "run as services"
+    assert_status 0
+    assert_eq "od:Photos" "${config[REMOTE]}"
+
+    run_cmd pair_require_kind docs sync config "run on a schedule"
+    assert_status 0
+    assert_eq "push" "${config[SYNC_MODE]}"
+}
+
+test_require_kind_refuses_the_other_kind() {
+    local -A config=()
+
+    __put photos.conf $'REMOTE=od:Photos\nLOCAL=/srv/photos\n'
+    __put docs.conf $'REMOTE=od:Docs\nLOCAL=/srv/docs\nSYNC_MODE=push\n'
+    use_lib pairs
+
+    run_cmd pair_require_kind docs mount config "run as services"
+    assert_status 2
+    assert_contains "$RUN_STDERR" "[docs] is a sync pair (SYNC_MODE=push); only mount pairs run as services"
+
+    run_cmd pair_require_kind photos sync config "run on a schedule"
+    assert_status 2
+    assert_contains "$RUN_STDERR" "[photos] is a mount pair (no SYNC_MODE); only sync pairs run on a schedule"
+}
+
+test_require_kind_refuses_bad_unknown_and_invalid_pairs() {
+    local -A config=()
+
+    __put broken.conf $'REMOTE=od:Broken\n'
+    use_lib pairs
+
+    run_cmd pair_require_kind "bad id" mount config "run as services"
+    assert_status 2
+    assert_contains "$RUN_STDERR" "Invalid pair ID: bad id"
+
+    run_cmd pair_require_kind nope mount config "run as services"
+    assert_status 2
+    assert_contains "$RUN_STDERR" "Unknown pair: nope"
+
+    run_cmd pair_require_kind broken mount config "run as services"
+    assert_status 2
+    assert_contains "$RUN_STDERR" "[broken] invalid, fix it with 'rclonex edit broken'"
+}
+
 main() {
     harness_main
 }

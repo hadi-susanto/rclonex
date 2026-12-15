@@ -805,6 +805,62 @@ pair_load() {
 }
 
 ##
+# pair_require_kind <pair> <kind> <config_name> <purpose>
+#
+# Loads a pair for a command that only works on one kind of pair, logging
+# why it cannot.
+#
+# Parameters:
+#   pair           Pair ID.
+#   kind           "mount" (no SYNC_MODE) or "sync" (SYNC_MODE set).
+#   config_name    Name of the associative array that receives the keys, as
+#                  for pair_load.
+#   purpose        What only that kind can do, ending the refusal message
+#                  "only <kind> pairs <purpose>", such as "run as services".
+#
+# Returns:
+#   2 when the pair ID is invalid, the pair is unknown or invalid, or it is
+#   the other kind.
+#
+pair_require_kind() {
+    local pair="$1"
+    local kind="$2"
+    local config_name="$3"
+    local purpose="$4"
+    local -n kind_config_ref="$config_name"
+
+    if ! pair_valid_id "$pair"; then
+        log_error "Invalid pair ID: $pair"
+
+        return 2
+    fi
+
+    if ! pair_exists "$pair"; then
+        log_error "Unknown pair: $pair"
+
+        return 2
+    fi
+
+    if ! pair_load "$pair" "$config_name"; then
+        log_error "[$pair] invalid, fix it with 'rclonex edit $pair'"
+
+        return 2
+    fi
+
+    if [[ "$kind" == "mount" && -n "${kind_config_ref[SYNC_MODE]}" ]]; then
+        log_error "[$pair] is a sync pair (SYNC_MODE=${kind_config_ref[SYNC_MODE]}); only mount pairs $purpose"
+
+        return 2
+    fi
+
+    if [[ "$kind" == "sync" && -z "${kind_config_ref[SYNC_MODE]}" ]]; then
+        log_error "[$pair] is a mount pair (no SYNC_MODE); only sync pairs $purpose"
+
+        return 2
+    fi
+}
+
+##
 # pair_load_file <file> <pair> <config_name> [args_name]
 #
 # Same as pair_load, but reads the pair from the given file, so a command can
