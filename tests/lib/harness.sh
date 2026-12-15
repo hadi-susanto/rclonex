@@ -533,6 +533,7 @@ __harness_enter_sandbox() {
     export HOME="$SANDBOX/home"
     export RCLONEX_CONFIG_DIR="$HOME/.config/rclonex"
     export RCLONEX_UNIT_DIR="$HOME/.config/systemd/user"
+    export RCLONEX_LOCK_DIR="$SANDBOX/locks"
     export MOCK_LOG="$SANDBOX/mock.log"
     export MOCK_STATE="$SANDBOX/mock"
 
