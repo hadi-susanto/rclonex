@@ -124,6 +124,27 @@ not stop the others, and the exit status is 1 when any pair failed. `push`,
 unless `-y` or `--dry-run` is given. `--resync` is only allowed when every pair is `bisync`, and it is
 never added for you.
 
+A pair never syncs twice at once. Each run, `--dry-run` included, locks the
+pair with `flock`; when another sync holds it, that pair fails at once with
+the holder's PID and the lock file, and the other pairs still run:
+
+```text
+[ERR ] [documents] already syncing (PID 4242, lock /run/user/1000/rclonex/sync-documents.lock); wait for it, or stop it with 'kill 4242'
+```
+
+The lock ends with the process holding it, even when that process is
+killed, so the file is never in the way and never needs to be deleted.
+Lock files live in `$XDG_RUNTIME_DIR/rclonex` (`RCLONEX_LOCK_DIR` changes
+it). Two different pairs with the same LOCAL are not locked against each
+other.
+
+A failed `bisync` can also come from rclone's own lock: another bisync of
+the same paths (for example a manual `rclone bisync`) holds it, or an
+interrupted run left it behind, and rclone reports `prior lock file
+found`. rclonex says so after every failed bisync and never deletes that
+file; to let rclone expire old locks, add `RCLONE_ARG=--max-lock=2h` to the
+pair.
+
 Each pair's full rclone command is logged before it runs, and the plan shows
 it too. A pair's `RCLONE_ARG` lines come after rclonex's own arguments.
 Arguments after `--` go to rclone unchanged, last, for every listed pair: `-- -v` shows what rclone did, and `-- --force` lets

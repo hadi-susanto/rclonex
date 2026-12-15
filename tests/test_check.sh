@@ -28,13 +28,14 @@ test_all_ok_exits_zero() {
     assert_eq "OK    rclone 1.68.2
 OK    fusermount3
 OK    mountpoint
+OK    flock
 OK    docs: pair file
 OK    docs: remote 'od' configured
 OK    docs: remote 'od' reachable
 OK    docs: LOCAL $SANDBOX/docs
 OK    systemd user manager
 OK    linger enabled (services start at boot)" "$RUN_STDOUT"
-    assert_contains "$RUN_STDERR" "9 OK, 0 WARN, 0 FAIL"
+    assert_contains "$RUN_STDERR" "10 OK, 0 WARN, 0 FAIL"
 }
 
 test_missing_rclone_fails_and_skips_remote_checks() {
@@ -421,6 +422,16 @@ test_stale_mount_warns_and_skips_the_local_check() {
     assert_contains "$RUN_STDOUT" "WARN  photos: stale mount at $SANDBOX/photos (rclone is no longer running; run 'rclonex unmount photos')"
     assert_not_contains "$RUN_STDOUT" "photos: LOCAL"
     assert_no_mock_calls fusermount3
+}
+
+test_missing_flock_fails() {
+    __healthy
+    mock_missing flock
+
+    rclonex_run check
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "FAIL  flock not found (part of util-linux); sync cannot lock pairs"
 }
 
 main() {

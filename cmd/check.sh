@@ -153,6 +153,17 @@ __check_fuse() {
     fi
 }
 
+# flock is required: sync refuses to run a pair it cannot lock (D68).
+__check_flock() {
+    local counts_name="$1"
+
+    if command -v flock > /dev/null 2>&1; then
+        __report "$counts_name" OK "flock"
+    else
+        __report "$counts_name" FAIL "flock not found (part of util-linux); sync cannot lock pairs"
+    fi
+}
+
 # Warns about MOUNT_* keys a sync pair sets in its own file (D13).
 __check_sync_pair_keys() {
     local counts_name="$1"
@@ -475,6 +486,7 @@ main() {
 
     __check_rclone counts || state[RCLONE]=0
     __check_fuse counts
+    __check_flock counts
     __check_global counts
 
     if (( ${#args[@]} == 1 )); then

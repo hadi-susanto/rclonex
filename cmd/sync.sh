@@ -11,6 +11,8 @@ source "$RCLONEX_LIB/rclone.sh"
 source "$RCLONEX_LIB/fuse.sh"
 # shellcheck source=lib/prompt.sh
 source "$RCLONEX_LIB/prompt.sh"
+# shellcheck source=lib/lock.sh
+source "$RCLONEX_LIB/lock.sh"
 
 # Positional pairs are collected once each, in the order first given.
 # Everything after "--" goes to rclone unchanged (D53).
@@ -345,10 +347,54 @@ __sync_pair() {
             log_info "[$pair] the first bisync run needs --resync (check the paths first)"
         fi
 
+        # rclone's own bisync lock is a plain file; its output is not parsed,
+        # so this is said after every failed bisync (D68, Q5).
+        if [[ "$mode" == "bisync" ]]; then
+            log_info "[$pair] bisync also fails while another bisync of these paths holds rclone's lock (for example a manual 'rclone bisync'), or when an interrupted run left it behind (rclone reports 'prior lock file found'); see rclone's --max-lock"
+        fi
+
         return 1
     fi
 
     log_success "[$pair] $mode done"
+}
+
+# Runs __sync_pair while holding the pair's lock, so the same pair never
+# syncs twice at once (D68). Returns 1 when the pair is locked, cannot be
+# locked, or fails.
+__sync_locked() {
+    local options_name="$1"
+    local extra_name="$2"
+    local pair="$3"
+    local fd=""
+    local holder=""
+    local lock
+    local status=0
+
+    lock_acquire "sync-$pair" fd holder || status=$?
+
+    if (( status == 1 )); then
+        lock="$(lock_path "sync-$pair")"
+
+        if [[ -n "$holder" ]]; then
+            log_error "[$pair] already syncing (PID $holder, lock $lock); wait for it, or stop it with 'kill $holder'"
+        else
+            log_error "[$pair] already syncing (lock $lock); wait for it to finish"
+        fi
+
+        return 1
+    fi
+
+    if (( status != 0 )); then
+        log_error "[$pair] not synced: it cannot be locked"
+
+        return 1
+    fi
+
+    __sync_pair "$options_name" "$extra_name" "$pair" || status=$?
+    lock_release "$fd"
+
+    return "$status"
 }
 
 # shellcheck disable=SC2034 # args is filled and read through namerefs
@@ -385,7 +431,7 @@ main() {
     fi
 
     for pair in "${args[@]}"; do
-        __sync_pair options extra_args "$pair" || failed=1
+        __sync_locked options extra_args "$pair" || failed=1
     done
 
     if (( failed )); then
