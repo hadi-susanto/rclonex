@@ -44,6 +44,10 @@ declare -gra PAIR_MOUNT_KEYS=(
     MOUNT_CACHE_MAX_AGE
 )
 
+# The only key that may repeat: each line is one extra rclone argument,
+# kept apart from PAIR_KEYS so loops over the scalar keys never see it (D57).
+readonly PAIR_ARG_KEY=RCLONE_ARG
+
 # Keys holding paths: a leading ~/ or $HOME/ is expanded to $HOME/.
 declare -gra __PAIR_PATH_KEYS=(LOCAL FILTER_FROM MOUNT_CACHE_DIR)
 
@@ -333,7 +337,7 @@ pair_global_valid() {
 }
 
 ##
-# pair_read_values <file> <values_name> <keys_name>
+# pair_read_values <file> <values_name> <keys_name> [args_name]
 #
 # Parses a pair file or rclonex.conf as written: no defaults merged, no
 # paths expanded, nothing validated beyond the file format.
@@ -343,6 +347,9 @@ pair_global_valid() {
 #   values_name    Name of the associative array that receives the values.
 #   keys_name      Name of the indexed array of allowed keys (PAIR_KEYS or
 #                  PAIR_GLOBAL_KEYS).
+#   args_name      Optional name of the indexed array that receives the
+#                  RCLONE_ARG values. Pass it for a pair file; without it an
+#                  RCLONE_ARG line is an error (rclonex.conf, D59).
 #
 # Returns:
 #   1 when the file is unreadable or malformed (errors are logged as
@@ -352,8 +359,9 @@ pair_read_values() {
     local file="$1"
     local values_name="$2"
     local keys_name="$3"
+    local args_name="${4:-}"
 
-    __pair_parse_file "$file" "$values_name" "$keys_name"
+    __pair_parse_file "$file" "$values_name" "$keys_name" "$args_name"
 }
 
 ##
@@ -450,12 +458,13 @@ pair_file_keys() {
     local keys_name="$2"
     local -n keys_ref="$keys_name"
     local -A keys_values=()
+    local -a keys_args=()
     local keys_file
     local keys_key
 
     keys_ref=()
     keys_file="$(pair_file "$pair")" || return 1
-    __pair_parse_file "$keys_file" keys_values PAIR_KEYS || return 1
+    __pair_parse_file "$keys_file" keys_values PAIR_KEYS keys_args || return 1
 
     for keys_key in "${PAIR_KEYS[@]}"; do
         if [[ -n "${keys_values[$keys_key]+set}" ]]; then
@@ -762,16 +771,19 @@ pair_sync_mode_info() {
 }
 
 ##
-# pair_load <pair> <config_name>
+# pair_load <pair> <config_name> [args_name]
 #
 # Loads a pair: parses rclonex.conf and the pair file, merges defaults
 # (built-in, then rclonex.conf, then the pair file), expands paths, and
-# validates every value.
+# validates every value, RCLONE_ARG lines included.
 #
 # Parameters:
 #   pair           Pair ID.
 #   config_name    Name of the associative array that receives every key in
 #                  PAIR_KEYS plus PAIR (the ID). Unset values are "".
+#   args_name      Optional name of the indexed array that receives the
+#                  RCLONE_ARG values in file order (empty when none). They
+#                  are checked whether or not it is given.
 #
 # Returns:
 #   1 when a file is missing or invalid; every error is logged with
@@ -780,6 +792,7 @@ pair_sync_mode_info() {
 pair_load() {
     local pair="$1"
     local config_name="$2"
+    local args_name="${3:-}"
     local file
 
     if ! file="$(pair_file "$pair")"; then
@@ -788,11 +801,11 @@ pair_load() {
         return 1
     fi
 
-    pair_load_file "$file" "$pair" "$config_name"
+    pair_load_file "$file" "$pair" "$config_name" "$args_name"
 }
 
 ##
-# pair_load_file <file> <pair> <config_name>
+# pair_load_file <file> <pair> <config_name> [args_name]
 #
 # Same as pair_load, but reads the pair from the given file, so a command can
 # validate a copy (edit) before it replaces the real pair file.
@@ -801,17 +814,21 @@ pair_load() {
 #   file           Pair file to read.
 #   pair           Pair ID stored in the PAIR key.
 #   config_name    Name of the associative array that receives the keys.
+#   args_name      Optional name of the indexed array that receives the
+#                  RCLONE_ARG values.
 #
 # Returns:
 #   1 when a file is missing or invalid; every error is logged.
 #
-# shellcheck disable=SC2034 # load_config_ref writes to the caller's array
+# shellcheck disable=SC2034 # load_config_ref and load_args_ref write to the caller's arrays
 pair_load_file() {
     local file="$1"
     local pair="$2"
     local config_name="$3"
+    local args_name="${4:-}"
     local -n load_config_ref="$config_name"
     local -A load_values=()
+    local -a load_args=()
     local -A load_merged=()
     local -A load_source=()
     local load_key
@@ -825,7 +842,7 @@ pair_load_file() {
     fi
 
     pair_defaults load_merged load_source || load_failed=1
-    __pair_parse_file "$file" load_values PAIR_KEYS || load_failed=1
+    __pair_parse_file "$file" load_values PAIR_KEYS load_args || load_failed=1
 
     if (( load_failed )); then
         return 1
@@ -869,6 +886,11 @@ pair_load_file() {
     for load_key in "${PAIR_KEYS[@]}"; do
         load_config_ref["$load_key"]="${load_merged[$load_key]}"
     done
+
+    if [[ -n "$args_name" ]]; then
+        local -n load_args_ref="$args_name"
+        load_args_ref=("${load_args[@]}")
+    fi
 }
 
 ##
@@ -1090,18 +1112,22 @@ __pair_trim_slashes() {
     printf '%s\n' "$value"
 }
 
-# __pair_parse_file <file> <values_name> <allowed_name>
+# __pair_parse_file <file> <values_name> <allowed_name> [args_name]
 #
 # Reads KEY=value lines as data (never sourced). Fills the associative array
 # values_name with the unquoted values of the keys listed in the indexed
-# array allowed_name. Logs every problem as file:line before returning 1.
-# shellcheck disable=SC2034 # parse_values_ref writes to the caller's array
+# array allowed_name. With args_name, RCLONE_ARG lines may repeat and are
+# appended to that indexed array in file order; without it they are errors
+# (rclonex.conf, D59). Logs every problem as file:line before returning 1.
+# shellcheck disable=SC2034 # parse_values_ref and parse_args_ref write to the caller's arrays
 __pair_parse_file() {
     local file="$1"
     local values_name="$2"
     local allowed_name="$3"
+    local args_name="${4:-}"
     local -n parse_values_ref="$values_name"
     local -n parse_allowed_ref="$allowed_name"
+    local -a parse_args=()
     local -A parse_allowed=()
     local parse_line
     local parse_line_no=0
@@ -1151,7 +1177,13 @@ __pair_parse_file() {
         parse_raw="${BASH_REMATCH[2]}"
         parse_raw="${parse_raw%"${parse_raw##*[![:space:]]}"}"
 
-        if [[ -z "${parse_allowed[$parse_key]:-}" ]]; then
+        if [[ "$parse_key" == "$PAIR_ARG_KEY" && -z "$args_name" ]]; then
+            log_error "$parse_where: $PAIR_ARG_KEY is only allowed in pair files"
+            parse_failed=1
+            continue
+        fi
+
+        if [[ "$parse_key" != "$PAIR_ARG_KEY" && -z "${parse_allowed[$parse_key]:-}" ]]; then
             log_error "$parse_where: unknown key $parse_key"
             parse_failed=1
             continue
@@ -1187,10 +1219,41 @@ __pair_parse_file() {
             parse_value="$parse_raw"
         fi
 
+        if [[ "$parse_key" == "$PAIR_ARG_KEY" ]]; then
+            __pair_check_arg "$parse_value" "$parse_where" || parse_failed=1
+            parse_args+=("$parse_value")
+            continue
+        fi
+
         parse_values_ref["$parse_key"]="$parse_value"
     done < "$file"
 
     if (( parse_failed )); then
+        return 1
+    fi
+
+    if [[ -n "$args_name" ]]; then
+        local -n parse_args_ref="$args_name"
+        parse_args_ref=("${parse_args[@]}")
+    fi
+}
+
+# Checks one RCLONE_ARG value (D58): a flag starting with -, written with its
+# value on one line, and no control character. Nothing else is checked:
+# rclonex does not know rclone's flags. Returns 1 (logged at where).
+__pair_check_arg() {
+    local value="$1"
+    local where="$2"
+
+    if [[ "$value" == *[[:cntrl:]]* ]]; then
+        log_error "$where: $PAIR_ARG_KEY contains a control character (such as a tab)"
+
+        return 1
+    fi
+
+    if [[ "$value" != -* ]]; then
+        log_error "$where: $PAIR_ARG_KEY must be a flag starting with -, such as --bwlimit=2M (write a flag and its value on one line)"
+
         return 1
     fi
 }

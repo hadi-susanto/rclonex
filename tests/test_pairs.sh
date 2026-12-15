@@ -620,6 +620,124 @@ test_sync_mode_info_fails_for_empty_or_unknown_mode() {
     assert_eq kept "${info[DIRECTION]}"
 }
 
+# --- RCLONE_ARG (D57-D59, D61) ----------------------------------------------
+
+# shellcheck disable=SC2034 # the arrays are read by name
+test_rclone_args_load_in_file_order_as_literal_arguments() {
+    local -A config=()
+    local -a args=(stale)
+
+    use_lib pairs
+    __put docs.conf $'REMOTE=od:\nRCLONE_ARG=--bwlimit=2M\nLOCAL=/data/docs\nRCLONE_ARG="--backup-dir=od:Old Inbox"\nRCLONE_ARG=\'--exclude=~/x\'\nRCLONE_ARG=--bwlimit=2M\n'
+
+    pair_load docs config args
+
+    assert_eq 4 "${#args[@]}"
+    assert_eq "--bwlimit=2M|--backup-dir=od:Old Inbox|--exclude=~/x|--bwlimit=2M" "$(IFS='|'; printf '%s' "${args[*]}")"
+    assert_eq /data/docs "${config[LOCAL]}"
+    assert_eq "" "${config[RCLONE_ARG]:-}"
+}
+
+# shellcheck disable=SC2034 # the arrays are read by name
+test_pair_without_rclone_args_loads_an_empty_array() {
+    local -A config=()
+    local -a args=(stale)
+
+    use_lib pairs
+    __put docs.conf $'REMOTE=od:\nLOCAL=/data/docs\n'
+
+    pair_load docs config args
+
+    assert_eq 0 "${#args[@]}"
+}
+
+test_rclone_arg_repeats_but_other_keys_stay_unique() {
+    local -A config=()
+    local file="$RCLONEX_CONFIG_DIR/pairs.d/docs.conf"
+
+    use_lib pairs
+    __put docs.conf $'REMOTE=od:\nLOCAL=/data/docs\nRCLONE_ARG=-v\nRCLONE_ARG=-v\nREMOTE=od:x\n'
+
+    run_cmd pair_load docs config
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "$file:5: duplicate key REMOTE"
+    assert_not_contains "$RUN_STDERR" "duplicate key RCLONE_ARG"
+}
+
+test_rclone_arg_must_be_a_flag_even_without_the_args_array() {
+    local -A config=()
+    local file="$RCLONEX_CONFIG_DIR/pairs.d/docs.conf"
+
+    use_lib pairs
+    __put docs.conf $'REMOTE=od:\nLOCAL=/data/docs\nRCLONE_ARG=\nRCLONE_ARG=--bwlimit\nRCLONE_ARG=2M\nRCLONE_ARG="--a\tb"\n'
+
+    run_cmd pair_load docs config
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "$file:3: RCLONE_ARG must be a flag starting with -, such as --bwlimit=2M (write a flag and its value on one line)"
+    assert_contains "$RUN_STDERR" "$file:5: RCLONE_ARG must be a flag starting with -"
+    assert_contains "$RUN_STDERR" "$file:6: RCLONE_ARG contains a control character"
+    assert_not_contains "$RUN_STDERR" "$file:4:"
+}
+
+test_rclone_arg_in_rclonex_conf_is_refused() {
+    local -A config=()
+
+    use_lib pairs
+    __put docs.conf $'REMOTE=od:\nLOCAL=/data/docs\n'
+    __put_global $'MOUNT_CACHE_MODE=full\nRCLONE_ARG=--fast-list\n'
+
+    run_cmd pair_load docs config
+    assert_status 1
+    assert_contains "$RUN_STDERR" "rclonex.conf:2: RCLONE_ARG is only allowed in pair files"
+
+    run_cmd pair_global_valid
+    assert_status 1
+    assert_contains "$RUN_STDERR" "rclonex.conf:2: RCLONE_ARG is only allowed in pair files"
+}
+
+# shellcheck disable=SC2034 # the arrays are read by name
+test_read_values_returns_rclone_args_only_when_asked() {
+    local -A values=()
+    local -a args=()
+
+    use_lib pairs
+    printf 'REMOTE=od:\nRCLONE_ARG=-v\nRCLONE_ARG=--fast-list\n' > "$SANDBOX/p.conf"
+
+    pair_read_values "$SANDBOX/p.conf" values PAIR_KEYS args
+    assert_eq "-v --fast-list" "${args[*]}"
+    assert_eq od: "${values[REMOTE]}"
+
+    run_cmd pair_read_values "$SANDBOX/p.conf" values PAIR_KEYS
+    assert_status 1
+    assert_contains "$RUN_STDERR" "p.conf:2: RCLONE_ARG is only allowed in pair files"
+}
+
+# shellcheck disable=SC2034 # the arrays are read by name
+test_apply_changes_keeps_rclone_arg_lines_and_order() {
+    local -A changes=([LOCAL]="/b" [SYNC_MODE]="push")
+
+    use_lib pairs
+    printf 'RCLONE_ARG=-v\nLOCAL=/a\nRCLONE_ARG="--backup-dir=od:Old x"\nREMOTE=od:\n' > "$SANDBOX/src.conf"
+
+    pair_apply_changes "$SANDBOX/src.conf" "$SANDBOX/dest.conf" changes PAIR_KEYS
+
+    assert_eq $'RCLONE_ARG=-v\nLOCAL="/b"\nRCLONE_ARG="--backup-dir=od:Old x"\nREMOTE=od:\nSYNC_MODE="push"' "$(cat "$SANDBOX/dest.conf")"
+}
+
+# shellcheck disable=SC2034 # the arrays are read by name
+test_file_keys_ignore_rclone_arg() {
+    local -a keys=()
+
+    use_lib pairs
+    __put docs.conf $'RCLONE_ARG=-v\nREMOTE=od:\nLOCAL=/data/docs\n'
+
+    pair_file_keys docs keys
+
+    assert_eq "REMOTE LOCAL" "${keys[*]}"
+}
+
 main() {
     harness_main
 }
