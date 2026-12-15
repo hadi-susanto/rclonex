@@ -121,6 +121,26 @@ test_pair_after_double_dash_is_not_a_pair() {
     assert_no_mock_calls rclone
 }
 
+test_rclone_args_come_before_double_dash_args_and_daemon() {
+    __pair photos $'RCLONE_ARG=--vfs-cache-mode=full\nRCLONE_ARG=--daemon\n'
+    mock_then rclone.mount mountpoint 0
+
+    rclonex_run mount photos -- --read-only
+
+    assert_status 0
+    assert_eq "rclone $(__mount_args photos) --vfs-cache-mode=full --daemon --read-only --daemon" "$(mock_calls rclone | tail -n 1)"
+}
+
+test_foreground_execs_with_rclone_args() {
+    __pair photos $'RCLONE_ARG=--read-only\n'
+
+    rclonex_run mount photos --foreground
+
+    assert_status 0
+    assert_eq "rclone $(__mount_args photos) --read-only" "$(mock_calls rclone | tail -n 1)"
+    assert_contains "$RUN_STDERR" "[INFO] [photos] rclone $(__mount_args photos) --read-only"
+}
+
 test_sync_pair_is_refused() {
     __pair docs $'SYNC_MODE=bisync\n'
 

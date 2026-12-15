@@ -137,6 +137,27 @@ test_invalid_global_config_fails() {
     assert_contains "$RUN_STDERR" "rclonex.conf: MOUNT_CACHE_MODE must be"
 }
 
+test_rclone_args_are_counted_but_not_checked() {
+    __healthy
+    printf 'RCLONE_ARG=--no-such-flag\nRCLONE_ARG=-v\n' >> "$RCLONEX_CONFIG_DIR/pairs.d/docs.conf"
+
+    rclonex_run check docs
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "INFO  docs: 2 extra rclone argument(s) (RCLONE_ARG)"
+}
+
+test_rclone_arg_in_global_config_fails() {
+    __healthy
+    printf 'RCLONE_ARG=--fast-list\n' > "$RCLONEX_CONFIG_DIR/rclonex.conf"
+
+    rclonex_run check docs
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "FAIL  rclonex.conf is invalid"
+    assert_contains "$RUN_STDERR" "rclonex.conf:1: RCLONE_ARG is only allowed in pair files"
+}
+
 test_valid_global_config_is_ok() {
     __healthy
     printf 'MOUNT_CACHE_DIR=~/cache\n' > "$RCLONEX_CONFIG_DIR/rclonex.conf"

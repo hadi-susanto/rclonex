@@ -187,6 +187,100 @@ test_interactive_save_with_active_service_warns_to_restart() {
     assert_contains "$RUN_STDOUT" "run 'rclonex service restart docs' to apply"
 }
 
+# --- RCLONE_ARG (D60, D65) ----------------------------------------------------
+
+test_set_or_unset_rclone_arg_is_refused_and_changes_nothing() {
+    local content=$'REMOTE=od:\nLOCAL=/data/docs\nRCLONE_ARG=-v\n'
+
+    __put_docs "$content"
+
+    rclonex_run edit docs --set LOCAL=/x --set RCLONE_ARG=--fast-list
+    assert_status 2
+    assert_contains "$RUN_STDERR" "RCLONE_ARG is edited by hand in $(__pair_file) (one flag per line)"
+
+    rclonex_run edit docs --unset RCLONE_ARG
+    assert_status 2
+    assert_contains "$RUN_STDERR" "RCLONE_ARG is edited by hand"
+
+    assert_eq "$content" "$(cat "$(__pair_file)")"$'\n'
+    __assert_no_temp_files
+}
+
+test_set_keeps_rclone_arg_lines_and_prints_the_hint() {
+    __put_docs $'RCLONE_ARG=-v\nREMOTE=od:\nLOCAL=/data/docs\nRCLONE_ARG="--backup-dir=od:Old x"\n'
+
+    rclonex_run edit docs --set MOUNT_VOL_NAME=Drive
+
+    assert_status 0
+    assert_eq $'RCLONE_ARG=-v\nREMOTE=od:\nLOCAL=/data/docs\nRCLONE_ARG="--backup-dir=od:Old x"\nMOUNT_VOL_NAME="Drive"' "$(cat "$(__pair_file)")"
+    assert_contains "$RUN_STDERR" "Advanced: extra rclone flags go in $(__pair_file) as RCLONE_ARG lines, edited by hand"
+    assert_not_contains "$RUN_STDERR" "check they fit"
+}
+
+test_invalid_rclone_arg_makes_edit_report_the_pair_invalid() {
+    __put_docs $'REMOTE=od:\nLOCAL=/data/docs\nRCLONE_ARG=2M\n'
+
+    rclonex_run edit docs --set MOUNT_VOL_NAME=Drive
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "docs.conf:3: RCLONE_ARG must be a flag starting with -"
+    assert_not_contains "$(cat "$(__pair_file)")" "MOUNT_VOL_NAME"
+}
+
+test_set_or_unset_sync_mode_warns_when_rclone_args_exist() {
+    __put_docs $'REMOTE=od:\nLOCAL=/data/docs\nRCLONE_ARG=--fast-list\nRCLONE_ARG=-v\n'
+
+    rclonex_run edit docs --set SYNC_MODE=bisync
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[docs] has 2 RCLONE_ARG line(s); check they fit the new sync command"
+
+    rclonex_run edit docs --set SYNC_MODE=push
+    assert_status 0
+    assert_not_contains "$RUN_STDERR" "check they fit"
+
+    rclonex_run edit docs --unset SYNC_MODE
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[docs] has 2 RCLONE_ARG line(s); check they fit the new mount command"
+}
+
+test_sync_mode_change_without_rclone_args_does_not_warn() {
+    __put_pair
+
+    rclonex_run edit docs --set SYNC_MODE=bisync
+
+    assert_status 0
+    assert_not_contains "$RUN_STDERR" "check they fit"
+}
+
+test_interactive_lists_rclone_args_and_keeps_them() {
+    __put_docs $'REMOTE=od:\nLOCAL=/data/docs\nRCLONE_ARG="--backup-dir=od:Old x"\nRCLONE_ARG=-v\n'
+
+    __ask $'\n\n2\n\ny\n' docs
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "[docs] extra rclone flags (RCLONE_ARG, edited by hand in ~/.config/rclonex/pairs.d/docs.conf):"
+    assert_contains "$RUN_STDOUT" "         --backup-dir=od:Old\\ x"
+    assert_contains "$RUN_STDOUT" "         -v"
+    assert_contains "$RUN_STDOUT" "check they fit the new sync command"
+    assert_eq $'REMOTE=od:\nLOCAL=/data/docs\nRCLONE_ARG="--backup-dir=od:Old x"\nRCLONE_ARG=-v\nSYNC_MODE="push"' "$(cat "$(__pair_file)")"
+}
+
+test_interactive_without_rclone_args_lists_nothing() {
+    __put_pair
+
+    __ask "$__keep_all" docs
+
+    assert_status 0
+    assert_not_contains "$RUN_STDOUT" "extra rclone flags"
+}
+
+test_global_set_rclone_arg_is_an_unknown_key() {
+    rclonex_run edit --global --set RCLONE_ARG=-v
+
+    assert_status 2
+    assert_contains "$RUN_STDERR" "Unknown key: RCLONE_ARG"
+}
+
 # --- --set / --unset ----------------------------------------------------------
 
 test_set_and_unset_change_only_their_lines() {

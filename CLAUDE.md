@@ -17,8 +17,8 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | `lib/AGENTS.md` | `lib/*.sh`: sourced only, no strict mode, `__RCLONEX_*_LOADED` guard, dependency order, one responsibility per library, prompts only in `prompt.sh`, no `exit`, results through namerefs |
 | `tests/AGENTS.md` | Test suite: runner, sandbox, mocks, asserts, one file per area, Ctrl+C handling |
 | `README.md` | User docs: install, quick start, config format, commands |
-| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D56) |
-| `docs/advanced-features.md` | User docs for advanced use: passing rclone flags |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D65) |
+| `docs/advanced-features.md` | User docs for advanced use: passing rclone flags with `--` and `RCLONE_ARG` |
 
 Status: new project. This file is the design spec until the code exists. Once a
 part is implemented the source is authoritative: update this file and
@@ -86,7 +86,7 @@ tests/fixtures/          # fixture test files for the runner's own tests
 
 | Command | Behavior |
 |---|---|
-| `list [--porcelain]` | Table of pair, remote, local, sync mode, mounted?, service enabled/active. `--porcelain` prints tab-separated rows to stdout with no colors. |
+| `list [--porcelain]` | Table of pair, remote, local, sync mode, mounted?, service enabled/active, and the `RCLONE_ARG` count (`ARGS`, D64). `--porcelain` prints tab-separated rows to stdout with no colors; new columns are only appended. |
 | `add <pair> [-r R] [-l L] [-s M] [-f F] [mount flags]` | Writes `pairs.d/<pair>.conf` (`--remote`, `--local`, `--sync-mode push\|pull\|bisync\|copy-push\|copy-pull\|move-push\|move-pull\|none`, `--filter-from`). Mount flags `--vol-name`, `--cache-mode`, `--cache-dir`, `--cache-max-size`, `--cache-max-age` set the `MOUNT_*` keys; they are refused with a sync mode and make a mount pair without `-s` (D40). Prompts for missing values on a TTY, otherwise exits 2; a mount pair added on a TTY without mount flags gets an optional "Customize mount settings?" round, where an empty answer leaves the key unset (D41). Never overwrites an existing file. |
 | `remove <pair>` | Deletes the pair file. Refuses while the pair is mounted or has a unit (tell the user to run `service disable` first). Asks for confirmation unless `-y`. |
 | `edit <pair>\|-g\|--global [--set K=V... --unset K...]` | Interactive by default (D42): asks for every key with the current value prefilled (Enter keeps, clearing unsets), mount keys only for mount pairs (a sync mode removes them), shows the changes, and asks before saving. `--set KEY=VALUE`/`--unset KEY` change keys without a TTY (`--set KEY=` also unsets). There is no editor mode (D47): hand edits are checked with `check`. Changes are applied line by line to a temp copy (comments kept, D43), which replaces the file only when it validates. `-g`/`--global` edits `rclonex.conf` the same ways, first creating a missing file from a commented template that sets nothing (D44). Warns that an active service needs `service restart` (`--global` lists every active one, D45), and refuses to add `SYNC_MODE` to a pair that has a unit. |
@@ -141,8 +141,16 @@ ${XDG_CONFIG_HOME:-$HOME/.config}/rclonex/
 - `rclonex.conf` accepts only the `MOUNT_CACHE_*` keys and `FILTER_FROM` as
   defaults. A pair's own value always wins. `MOUNT_*` keys left in a sync
   pair's file are ignored, not errors (D46).
-- There is no free-form extra-flags key in v1, because splitting a flag string
-  safely in Bash is error-prone. Add explicit keys instead.
+- `RCLONE_ARG` (D57–D65) passes extra rclone flags, one argument per line,
+  so nothing is ever split. It is the only key that may repeat, is allowed
+  only in pair files, is not in `PAIR_KEYS` (`PAIR_ARG_KEY`), and is read by
+  `pair_load <pair> <config> [args]`. A value must start with `-` and is
+  literal (no `~` expansion); nothing else is checked. The values go after
+  rclonex's own arguments and before the `--` args. `add`/`edit` never write
+  it (`edit --set/--unset RCLONE_ARG` exits 2); `edit` lists it read-only and
+  warns when `SYNC_MODE` is added or removed; `list` shows the count in an
+  `ARGS` column; `check` prints an INFO count. User docs:
+  `docs/advanced-features.md`.
 
 Example:
 

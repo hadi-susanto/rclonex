@@ -290,9 +290,10 @@ __check_pair() {
     local pair="$3"
     local offline="$4"
     local -A config=()
+    local -a pair_args=()
     local mount_state=""
 
-    if ! pair_load "$pair" config; then
+    if ! pair_load "$pair" config pair_args; then
         __report "$counts_name" FAIL "$pair: pair file is invalid (see errors above)"
 
         return 0
@@ -313,6 +314,11 @@ __check_pair() {
         else
             __report "$counts_name" FAIL "$pair: FILTER_FROM ${config[FILTER_FROM]} is not a readable file"
         fi
+    fi
+
+    # The flags themselves are not checked: rclone reports them (D62).
+    if (( ${#pair_args[@]} > 0 )); then
+        __report "$counts_name" INFO "$pair: ${#pair_args[@]} extra rclone argument(s) ($PAIR_ARG_KEY)"
     fi
 
     if [[ -z "${config[SYNC_MODE]}" ]]; then

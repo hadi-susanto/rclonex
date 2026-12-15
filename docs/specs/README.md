@@ -18,6 +18,7 @@ spec into shippable steps and fill in the details it leaves open.
 | 7 | `feature/mount-config` | [07-mount-config.md](07-mount-config.md) | 6 |
 | 8 | `feature/copy-move` | [08-copy-move.md](08-copy-move.md) | 7 |
 | 9a | `feature/rclone-passthrough` | [09a-rclone-passthrough.md](09a-rclone-passthrough.md) | 8 |
+| 9b | `feature/rclone-arg` | [09b-rclone-arg.md](09b-rclone-arg.md) | 9a |
 
 ## Rules for every branch
 
@@ -116,3 +117,12 @@ that introduces them. Confirmed ones are marked.
 | D54 | **Confirmed.** The `--` args come after every argument rclonex builds (and after `RCLONE_ARG`, 09b), before `--daemon`, and go to every pair of a multi-pair `sync`. rclonex does not check them, and they do not change whether `sync` asks for confirmation. | 09a |
 | D55 | **Confirmed.** `mount` refuses `--daemon` and `--daemon=<value>` after `--` with exit 2, because rclonex chooses background or foreground itself. Other `--daemon-*` flags pass. `sync` refuses nothing. | 09a |
 | D56 | **Confirmed.** `sync` and `mount` log the full rclone command (`%q`-quoted, `rclone_command_line`), and the `sync` plan shows it under each pair, so extra flags are visible before confirming and easy to debug. `rclone_sync_args` and `rclone_mount_args` take an optional extra args array. | 09a |
+| D57 | **Confirmed.** `RCLONE_ARG` passes extra rclone flags on every run, one argument per line. It is the only key that may repeat; the lines keep their order and come after every argument rclonex builds and before the `--` args, for the pair's sync command or its mount. | 09b |
+| D58 | **Confirmed.** A value must be non-empty and start with `-` (a flag and its value on one line as `--flag=value`), or the pair is invalid; extra args are flags, and the rule turns a flag and its value on two lines into a clear `file:line` error. Values are literal (no `~` expansion). Nothing else is checked, not even `--daemon`: duplicates, conflicts with rclonex's own flags (the last one wins in rclone), and flags the command does not accept are the user's responsibility. | 09b |
+| D59 | **Confirmed.** `RCLONE_ARG` is allowed only in pair files; in `rclonex.conf` it is an error ("only allowed in pair files"). | 09b |
+| D60 | **Confirmed.** `add` and `edit` never write `RCLONE_ARG`. `edit --set`/`--unset RCLONE_ARG` exit 2 with a hand-edit hint, every other edit keeps the lines unchanged, and `add` and `edit` print where to add them by hand. | 09b |
+| D61 | **Confirmed.** `pair_load`, `pair_load_file`, and `pair_read_values` take an optional nameref for the args array; the args are validated whether or not it is passed, so existing callers stay unchanged. `RCLONE_ARG` is not in `PAIR_KEYS`. | 09b |
+| D62 | **Confirmed.** `check` prints an INFO line with the argument count and fails `rclonex.conf` when it holds `RCLONE_ARG`; it does not check the flags themselves. | 09b |
+| D63 | **Confirmed.** `docs/advanced-features.md` (created in 09a for `--`) gets an `RCLONE_ARG` section: format, precedence (including the same flag in `RCLONE_ARG` and after `--`), which command gets the flags, the `--daemon` warning, logging, and the steps after a hand edit (`check`, `service restart`, `sync --dry-run`). | 09b |
+| D64 | **Confirmed.** `list` adds a last `ARGS` column with the number of `RCLONE_ARG` lines (`-` for none); `--porcelain` appends it as the 8th field (`0` for none). The flags themselves are shown by `edit` and `check`. | 09b |
+| D65 | **Confirmed.** Interactive `edit` lists a pair's `RCLONE_ARG` values read-only before the prompts. Adding or removing `SYNC_MODE` on a pair with args saves and warns that the args must fit the new command; it is not refused. | 09b |

@@ -113,14 +113,16 @@ __help_list() {
 Usage: rclonex list [--porcelain]
 
 Lists the configured pairs: ID, remote, local directory, sync mode, whether
-LOCAL is mounted, and the state of the pair's service.
+LOCAL is mounted, the state of the pair's service, and how many extra rclone
+flags (RCLONE_ARG lines) the pair has.
 Pairs whose file is invalid are skipped with a warning.
 
 Options:
   --porcelain   Tab-separated rows without a header or colors, for scripts.
                 Columns: pair, remote, local, sync mode (empty when unset),
                 mounted (yes, no, or stale), service enabled and active ("-" without
-                a service, "?" when systemd cannot be reached).
+                a service, "?" when systemd cannot be reached), and the
+                number of RCLONE_ARG lines (0 when none).
                 New columns are only ever appended.
 
 Examples:
@@ -137,6 +139,9 @@ Creates pairs.d/<pair>.conf. Missing values are asked for on a terminal;
 without one, --remote and --local are required. An existing pair is never
 overwritten. For a mount pair (sync mode none) on a terminal, it offers to
 set the mount options too; an empty answer keeps the default.
+
+Extra rclone flags are not set by add: write them by hand in the pair file
+as RCLONE_ARG lines (see docs/advanced-features.md).
 
 Arguments:
   <pair>                 Letters, digits, _ and -, starting with a letter or digit
@@ -186,10 +191,11 @@ does not stop the others; the exit status is 1 when any pair failed.
 push, pull, move-push, and move-pull show the plan and ask for confirmation
 unless -y or --dry-run is given.
 
-Arguments after -- go to rclone unchanged, after rclonex's own, for every
-listed pair. They do not skip the confirmation; use rclonex's --dry-run
-and --resync rather than rclone's. Each pair's full rclone command is
-logged before it runs. See docs/advanced-features.md.
+Each pair's RCLONE_ARG lines go to rclone after rclonex's own arguments.
+Arguments after -- come last, for every listed pair, so they win for this
+run. They do not skip the confirmation; use rclonex's --dry-run and
+--resync rather than rclone's. Each pair's full rclone command is logged
+before it runs. See docs/advanced-features.md.
 
 Options:
   --dry-run     Pass --dry-run to rclone; nothing changes, no confirmation
@@ -222,10 +228,11 @@ With --foreground, Ctrl+C while something still uses LOCAL (a shell cd'd
 into it, an open file) makes rclone's unmount fail and leaves such a stale
 mount; the next 'rclonex mount' or 'rclonex unmount' clears it.
 
-Arguments after -- go to rclone unchanged, after rclonex's own, so they
-override the MOUNT_* settings for this mount. --daemon is refused: rclonex
-uses it unless --foreground is given. The full rclone command is logged.
-See docs/advanced-features.md.
+The pair's RCLONE_ARG lines go to rclone after rclonex's own arguments,
+also for its service. Arguments after -- come last, so they override the
+MOUNT_* settings and RCLONE_ARG for this mount. --daemon is refused after
+--: rclonex uses it unless --foreground is given. The full rclone command
+is logged. See docs/advanced-features.md.
 
 Options:
   --foreground  Stay in the foreground (rclone replaces this process);
@@ -344,6 +351,11 @@ service keeps the old settings until 'rclonex service restart <pair>'.
 
 To edit by hand, open ~/.config/rclonex/pairs.d/<pair>.conf (or
 rclonex.conf) in any editor, then run 'rclonex check <pair>'.
+
+RCLONE_ARG lines (extra rclone flags, one per line) are only edited by hand:
+edit lists them and keeps them, --set/--unset RCLONE_ARG is refused, and
+adding or removing SYNC_MODE warns that they must fit the new command. See
+docs/advanced-features.md.
 
 Options:
   --set KEY=VALUE        Set a key without prompting (no terminal needed);

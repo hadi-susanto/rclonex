@@ -306,6 +306,7 @@ main() {
 
     file="$(pair_write "$pair" config)" || return 1
     log_success "Added pair $pair ($file)"
+    log_info "Advanced: extra rclone flags go in $file as $PAIR_ARG_KEY lines, edited by hand (see docs/advanced-features.md)"
 
     local_dir="$(pair_expand_path "${options[LOCAL]}")"
 

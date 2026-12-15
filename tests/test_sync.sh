@@ -465,6 +465,51 @@ test_plan_shows_the_full_command_under_each_pair() {
     assert_no_mock_calls rclone
 }
 
+test_rclone_args_come_after_dry_run_and_before_double_dash_args() {
+    __pair docs push $'RCLONE_ARG=--bwlimit=2M\nRCLONE_ARG="--backup-dir=od:Old x"\n'
+    __remotes
+
+    rclonex_run sync docs --dry-run -- -v
+
+    assert_status 0
+    assert_eq "rclone sync $SANDBOX/docs od:docs --dry-run --bwlimit=2M --backup-dir=od:Old\\ x -v" "$(mock_calls rclone | tail -n 1)"
+    assert_contains "$RUN_STDERR" "[INFO] [docs] rclone sync $SANDBOX/docs od:docs --dry-run --bwlimit=2M --backup-dir=od:Old\\ x -v"
+}
+
+test_each_pair_gets_only_its_own_rclone_args() {
+    __pair a bisync $'RCLONE_ARG=--fast-list\n'
+    __pair b bisync
+    __remotes
+
+    rclonex_run sync a b
+
+    assert_status 0
+    assert_contains "$(mock_calls rclone)" "rclone bisync $SANDBOX/a od:a --fast-list"
+    assert_eq "rclone bisync $SANDBOX/b od:b" "$(mock_calls rclone | tail -n 1)"
+}
+
+test_plan_shows_the_rclone_args() {
+    __pair docs push $'RCLONE_ARG=--delete-before\n'
+    __remotes
+
+    run_tty $'n\n' "$RCLONEX_REPO_DIR/rclonex" sync docs -- -v
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "    rclone sync $SANDBOX/docs od:docs --delete-before -v"
+    assert_no_mock_calls rclone
+}
+
+test_invalid_rclone_arg_makes_the_pair_invalid() {
+    __pair docs bisync $'RCLONE_ARG=2M\n'
+    __remotes
+
+    rclonex_run sync docs
+
+    assert_status 2
+    assert_contains "$RUN_STDERR" "docs.conf:4: RCLONE_ARG must be a flag starting with -"
+    assert_no_mock_calls rclone
+}
+
 main() {
     harness_main
 }

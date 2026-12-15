@@ -150,6 +150,8 @@ main() {
     local -a extra_args=()
     local -A config=()
     local -a rclone_args=()
+    local -a pair_args=()
+    local -a run_args=()
     local command_line
     local pair
     local state=""
@@ -163,7 +165,7 @@ main() {
     __validate_options options args extra_args || return $?
 
     pair="${args[0]}"
-    pair_load "$pair" config || return 1
+    pair_load "$pair" config pair_args || return 1
     __check_tools "$pair" "${config[REMOTE]}" || return 1
 
     # The unit's own ExecStart runs this while the unit is activating (D11).
@@ -188,7 +190,9 @@ main() {
     fi
 
     fuse_prepare_mount_point "${config[LOCAL]}" || return 1
-    rclone_mount_args config rclone_args extra_args
+    # RCLONE_ARG first, so the arguments after "--" win for this run (D57).
+    run_args=("${pair_args[@]}" "${extra_args[@]}")
+    rclone_mount_args config rclone_args run_args
 
     if (( options[FOREGROUND] )); then
         rclone_command_line rclone_args command_line

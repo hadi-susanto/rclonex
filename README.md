@@ -151,7 +151,7 @@ SYNC_MODE="bisync"
   processing and no variable expansion, except that a leading `~/` or
   `$HOME/` in a path becomes your home directory.
 - An unknown key, a duplicate key, or a malformed line is an error, reported
-  as `file:line`.
+  as `file:line`. Only `RCLONE_ARG` may repeat.
 
 ### Keys
 
@@ -166,6 +166,7 @@ SYNC_MODE="bisync"
 | `MOUNT_CACHE_DIR` | no | Default `~/.cache/rclone` |
 | `MOUNT_CACHE_MAX_SIZE` | no | Default `1G` (rclone size syntax) |
 | `MOUNT_CACHE_MAX_AGE` | no | Default `720h` (rclone duration syntax) |
+| `RCLONE_ARG` | no | One extra rclone flag per line, may repeat; edited by hand. See [advanced features](docs/advanced-features.md). |
 
 ### Sync pairs and mount pairs
 
@@ -187,7 +188,7 @@ there, use a `LOCAL` such as `/media/OneDrive`.
 ### Defaults in `rclonex.conf`
 
 `rclonex.conf` uses the same format and accepts only `FILTER_FROM` and the
-`MOUNT_CACHE_*` keys. A value in a pair file always wins over the default.
+`MOUNT_CACHE_*` keys (not `RCLONE_ARG`). A value in a pair file always wins over the default.
 Change it with `rclonex edit --global`.
 
 ```ini
@@ -211,9 +212,10 @@ rclonex list --porcelain | cut -f1
 ```
 
 Shows each pair's remote, local directory, sync mode, whether LOCAL is
-mounted (`yes`, `no`, or `stale`, see below), and its service state. `--porcelain` prints tab-separated rows with
-no header or colors: pair, remote, local, sync mode, mounted, enabled,
-active. New columns are only ever appended.
+mounted (`yes`, `no`, or `stale`, see below), its service state, and how
+many `RCLONE_ARG` lines it has (`ARGS`). `--porcelain` prints tab-separated
+rows with no header or colors: pair, remote, local, sync mode, mounted,
+enabled, active, args count. New columns are only ever appended.
 
 ### add
 
@@ -307,8 +309,8 @@ unless `-y` or `--dry-run` is given. `--resync` is only allowed when every pair 
 never added for you.
 
 Each pair's full rclone command is logged before it runs, and the plan shows
-it too. Arguments after `--` go to rclone unchanged, after rclonex's own and
-for every listed pair: `-- -v` shows what rclone did, and `-- --force` lets
+it too. A pair's `RCLONE_ARG` lines come after rclonex's own arguments.
+Arguments after `--` go to rclone unchanged, last, for every listed pair: `-- -v` shows what rclone did, and `-- --force` lets
 a `bisync` run past its max-delete check. See
 [advanced features](docs/advanced-features.md).
 
