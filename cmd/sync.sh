@@ -340,23 +340,25 @@ __sync_pair() {
     status=0
     rclone "${rclone_args[@]}" || status=$?
 
-    if (( status != 0 )); then
-        log_error "[$pair] rclone exited with status $status"
+    if (( status == 0 )); then
+        log_success "[$pair] $mode done"
 
-        if [[ "$mode" == "bisync" ]] && (( ! sync_options_ref[RESYNC] )); then
-            log_info "[$pair] the first bisync run needs --resync (check the paths first)"
-        fi
-
-        # rclone's own bisync lock is a plain file; its output is not parsed,
-        # so this is said after every failed bisync (D68, Q5).
-        if [[ "$mode" == "bisync" ]]; then
-            log_info "[$pair] bisync also fails while another bisync of these paths holds rclone's lock (for example a manual 'rclone bisync'), or when an interrupted run left it behind (rclone reports 'prior lock file found'); see rclone's --max-lock"
-        fi
-
-        return 1
+        return 0
     fi
 
-    log_success "[$pair] $mode done"
+    log_error "[$pair] rclone exited with status $status"
+
+    if [[ "$mode" == "bisync" ]] && (( ! sync_options_ref[RESYNC] )); then
+        log_info "[$pair] the first bisync run needs --resync (check the paths first)"
+    fi
+
+    # rclone's own bisync lock is a plain file; its output is not parsed, so
+    # this is said after every failed bisync (D68, Q5).
+    if [[ "$mode" == "bisync" ]]; then
+        log_info "[$pair] bisync also fails while another bisync of these paths holds rclone's lock (for example a manual 'rclone bisync'), or when an interrupted run left it behind (rclone reports 'prior lock file found'); see rclone's --max-lock"
+    fi
+
+    return 1
 }
 
 # Runs __sync_pair while holding the pair's lock, so the same pair never
