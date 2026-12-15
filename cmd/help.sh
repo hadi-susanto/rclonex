@@ -191,6 +191,13 @@ does not stop the others; the exit status is 1 when any pair failed.
 push, pull, move-push, and move-pull show the plan and ask for confirmation
 unless -y or --dry-run is given.
 
+A pair never syncs twice at once: each run locks the pair (flock), and a
+pair that another sync holds fails at once with that sync's PID and the
+lock file. The lock ends with the process, so the file never needs to be
+deleted. A failed bisync can also be rclone's own lock, held by another
+bisync of the same paths or left by an interrupted run (see rclone's
+--max-lock).
+
 Each pair's RCLONE_ARG lines go to rclone after rclonex's own arguments.
 Arguments after -- come last, for every listed pair, so they win for this
 run. They do not skip the confirmation; use rclonex's --dry-run and

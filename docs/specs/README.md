@@ -21,6 +21,7 @@ spec into shippable steps and fill in the details it leaves open.
 | 9b | `feature/rclone-arg` | [09b-rclone-arg.md](09b-rclone-arg.md) | 9a |
 | 10 | `docs/split-readme` | [10-docs-split.md](10-docs-split.md) | 9b |
 | 11 | `chore/service-subcommands` | [11-service-subcommands.md](11-service-subcommands.md) | 10 |
+| 12a | `feature/sync-lock` | [12a-sync-lock.md](12a-sync-lock.md) | 11 |
 
 ## Rules for every branch
 
@@ -132,3 +133,4 @@ that introduces them. Confirmed ones are marked.
 | D65 | **Confirmed.** Interactive `edit` lists a pair's `RCLONE_ARG` values read-only before the prompts. Adding or removing `SYNC_MODE` on a pair with args saves and warns that the args must fit the new command; it is not refused. | 09b |
 | D66 | **Confirmed.** User docs are split by topic: `README.md` stays the landing page (requirements, install, quick start, links, safety notes) and the details move to lowercase `docs/configuration.md`, `docs/commands.md`, and `docs/services.md`; `docs/advanced-features.md` stays where it is. A new feature gets its own page (`docs/<feature>.md`). `tests/test_docs.sh` (renamed from `test_readme.sh`, D21) runs the `rclonex` examples of every user doc and checks their relative links and anchors. | 10 |
 | D67 | **Confirmed.** A command whose actions share little routes each action to a sub-command script `cmd/<command>/<action>.sh`, started with `exec bash` by the command script, which only picks the action. `service` is split first; `schedule` follows the same layout. Options may come before the action; a second action word is refused, so a pair named like an action goes after `--`. Each sub-command parses only its own options, and code two sub-commands share goes to `lib/`. | 11 |
+| D68 | **Confirmed.** `sync` takes a per-pair `flock` lock (`lib/lock.sh`) for each pair's run, `--dry-run` included, in `$RCLONEX_LOCK_DIR`, else `$XDG_RUNTIME_DIR/rclonex`, else `${XDG_STATE_HOME:-~/.local/state}/rclonex/locks`. A locked pair fails at once with the holder's PID and the lock path (no `--wait`); rclonex never suggests deleting the file. `flock` is required: without it no pair syncs and `check` FAILs. Locks are per pair name, not per LOCAL. After every failed bisync, a hint says rclone's own bisync lock may be held by another (for example manual) bisync or left by an interrupted run. | 12a |

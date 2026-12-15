@@ -69,8 +69,10 @@ Every test gets a fresh sandbox (`$SANDBOX`), created before it starts:
 
 - `HOME=$SANDBOX/home`, with `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`,
   `XDG_DATA_HOME`, `XDG_STATE_HOME`, and `XDG_RUNTIME_DIR` unset.
-- `RCLONEX_CONFIG_DIR=$HOME/.config/rclonex` and
-  `RCLONEX_UNIT_DIR=$HOME/.config/systemd/user`.
+- `RCLONEX_CONFIG_DIR=$HOME/.config/rclonex`,
+  `RCLONEX_UNIT_DIR=$HOME/.config/systemd/user`, and
+  `RCLONEX_LOCK_DIR=$SANDBOX/locks`. `flock` is the real one; it only ever
+  locks files in that directory.
 - `NO_COLOR`, `FORCE_COLOR`, `RCLONEX_BIN_DIR`, `VISUAL`,
   `EDITOR`, and `RCLONEX_ROOT`/`RCLONEX_CMD`/`RCLONEX_LIB` unset.
 - `TERM=xterm`, so readline draws long prompts the same way in every

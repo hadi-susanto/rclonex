@@ -187,6 +187,98 @@ test_failed_bisync_hints_at_resync_without_adding_it() {
     assert_contains "$RUN_STDERR" "needs --resync"
     assert_eq 1 "$(mock_calls rclone | grep -c bisync)" "bisync was retried"
     assert_not_contains "$(mock_calls rclone)" "--resync"
+    assert_contains "$RUN_STDERR" "[notes] bisync also fails while another bisync of these paths holds rclone's lock"
+}
+
+test_failed_copy_has_no_bisync_lock_hint() {
+    __pair docs copy-push
+    __remotes
+    mock_reply rclone.copy 1
+
+    rclonex_run sync docs
+
+    assert_status 1
+    assert_not_contains "$RUN_STDERR" "rclone's lock"
+}
+
+# Holds the lock of sync-<pair> from a background process until the test
+# kills it; prints nothing. The holder writes the test shell's $$.
+# shellcheck disable=SC2034 # lock_acquire fills fd and holder through namerefs
+__hold_lock() {
+    local pair="$1"
+    local ready="$SANDBOX/.held-$pair"
+    local fd
+    local holder
+
+    (
+        use_lib lock
+        lock_acquire "sync-$pair" fd holder
+        : > "$ready"
+        exec sleep 60
+    ) &
+    __holder_pid=$!
+
+    while [[ ! -e "$ready" ]]; do
+        sleep 0.05
+    done
+}
+
+test_locked_pair_fails_with_pid_and_path_and_others_run() {
+    __pair a copy-push
+    __pair b copy-push
+    __remotes
+    __hold_lock a
+
+    rclonex_run sync a b
+
+    kill "$__holder_pid"
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[a] already syncing (PID $$, lock $RCLONEX_LOCK_DIR/sync-a.lock); wait for it, or stop it with 'kill $$'"
+    assert_contains "$(mock_calls rclone)" "rclone copy $SANDBOX/b od:b"
+    assert_not_contains "$(mock_calls rclone)" "od:a"
+}
+
+test_dry_run_takes_the_lock_too() {
+    __pair a copy-push
+    __remotes
+    __hold_lock a
+
+    rclonex_run sync a --dry-run
+
+    kill "$__holder_pid"
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[a] already syncing"
+    assert_no_mock_calls rclone
+}
+
+# shellcheck disable=SC2034 # lock_acquire fills holder through a nameref
+test_lock_is_free_after_a_failed_run() {
+    local fd
+    local holder
+
+    __pair a copy-push
+    __remotes
+    mock_reply rclone.copy 1
+    rclonex_run sync a
+    assert_status 1
+    assert_file "$RCLONEX_LOCK_DIR/sync-a.lock"
+
+    use_lib lock
+    lock_acquire sync-a fd holder
+    lock_release "$fd"
+}
+
+test_missing_flock_never_syncs() {
+    __pair a copy-push
+    __remotes
+    mock_missing flock
+
+    rclonex_run sync a
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "flock not found"
+    assert_contains "$RUN_STDERR" "[a] not synced: it cannot be locked"
+    assert_not_contains "$(mock_calls rclone)" "copy"
 }
 
 test_mounted_local_fails_that_pair_and_never_syncs() {
