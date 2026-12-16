@@ -600,6 +600,35 @@ unit_manager_available() {
 }
 
 ##
+# unit_warn_manager_env
+#
+# Warns about settings the user manager does not share with this shell
+# (D12, D18): rclone's directory missing from the manager's PATH, and an
+# RCLONE_CONFIG the manager does not have. Used after writing a unit.
+#
+unit_warn_manager_env() {
+    local rclone_bin
+    local rclone_dir
+    local manager_path=""
+    local manager_config=""
+
+    if rclone_bin="$(command -v rclone 2>/dev/null)"; then
+        rclone_dir="${rclone_bin%/*}"
+
+        if unit_manager_env PATH manager_path && [[ ":$manager_path:" != *":$rclone_dir:"* ]]; then
+            log_warn "rclone is in $rclone_dir, which is not on the systemd user manager's PATH; the service will not find it"
+            log_warn "Add it to PATH in ~/.config/environment.d/*.conf, or install rclone in /usr/bin"
+        fi
+    fi
+
+    if [[ -n "${RCLONE_CONFIG:-}" ]] && unit_manager_env RCLONE_CONFIG manager_config \
+        && [[ "$manager_config" != "$RCLONE_CONFIG" ]]; then
+        log_warn "RCLONE_CONFIG is set in this shell but not for the systemd user manager; the service uses rclone's default config"
+        log_warn "Set RCLONE_CONFIG=$RCLONE_CONFIG in ~/.config/environment.d/rclone.conf, then log in again"
+    fi
+}
+
+##
 # unit_require_manager
 #
 # Logs an error when the systemd user manager cannot be reached.
