@@ -378,6 +378,118 @@ test_failed_enable_points_to_the_journal() {
     assert_contains "$RUN_STDERR" "journalctl --user -u rclonex-docs.service"
 }
 
+# --- disable and restart ---------------------------------------------------
+
+# __enabled <pair> <mode> <schedule>: a pair with a schedule enabled.
+__enabled() {
+    __pair "$1" "$2" "SCHEDULE=$3"$'\n'
+    rclonex_run schedule enable "$1" -y
+    assert_status 0
+    : > "$MOCK_LOG"
+}
+
+test_disable_removes_units_keeps_keys_and_the_template_while_others_remain() {
+    __env
+    __enabled docs copy-push 15m
+    __enabled notes copy-push 1h
+
+    rclonex_run schedule disable docs
+
+    assert_status 0
+    assert_contains "$(mock_calls systemctl)" "systemctl --user disable --now rclonex-docs.timer"
+    assert_no_file "$(__timer docs)"
+    assert_no_file "$(__service docs)"
+    assert_file "$RCLONEX_UNIT_DIR/rclonex-notify@.service"
+    assert_contains "$(__pair_text docs)" "SCHEDULE=15m"
+
+    rclonex_run schedule disable notes
+
+    assert_status 0
+    assert_no_file "$RCLONEX_UNIT_DIR/rclonex-notify@.service"
+}
+
+test_disable_without_schedule_is_success() {
+    __pair docs copy-push
+    __env
+
+    rclonex_run schedule disable docs
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[docs] no schedule"
+    assert_not_contains "$(mock_calls systemctl)" "disable"
+}
+
+test_disable_refuses_a_mount_service_and_unmanaged_units() {
+    __env
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n# Kind: mount\n' > "$(__service photos)"
+    printf '[Timer]\n' > "$(__timer other)"
+
+    rclonex_run schedule disable photos
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[photos] has a service, not a schedule; run 'rclonex service disable photos'"
+    assert_file "$(__service photos)"
+
+    rclonex_run schedule disable other
+    assert_status 1
+    assert_contains "$RUN_STDERR" "is not managed by rclonex"
+}
+
+test_failed_disable_keeps_the_units() {
+    __env
+    __enabled docs copy-push 15m
+    mock_reply systemctl.disable 1
+
+    rclonex_run schedule disable docs
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "the units are kept"
+    assert_file "$(__timer docs)"
+}
+
+test_disable_works_for_an_orphan_schedule() {
+    __env
+    __enabled docs copy-push 15m
+    rm -f "$RCLONEX_CONFIG_DIR/pairs.d/docs.conf"
+
+    rclonex_run schedule disable docs
+
+    assert_status 0
+    assert_no_file "$(__timer docs)"
+}
+
+test_restart_rebuilds_from_the_pair_file_and_restarts_the_timer() {
+    __env
+    __enabled docs copy-push 15m
+    rclonex_run edit docs --set SCHEDULE=1h --set SCHEDULE_RANDOM_DELAY=30s
+    assert_status 0
+    : > "$MOCK_LOG"
+
+    rclonex_run schedule restart docs
+
+    assert_status 0
+    assert_contains "$(cat "$(__timer docs)")" "OnCalendar=*-*-* 00/1:00:00"
+    assert_contains "$(cat "$(__timer docs)")" "RandomizedDelaySec=30s"
+    assert_contains "$(mock_calls systemctl)" "systemctl --user daemon-reload"
+    assert_contains "$(mock_calls systemctl)" "systemctl --user restart rclonex-docs.timer"
+    assert_not_contains "$(mock_calls systemctl)" "restart rclonex-docs.service"
+    assert_contains "$RUN_STDERR" "[docs] schedule restarted"
+}
+
+test_restart_needs_an_enabled_schedule_and_a_schedule_key() {
+    __env
+    __pair docs copy-push $'SCHEDULE=15m\n'
+    __pair bare copy-push
+
+    rclonex_run schedule restart docs
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[docs] has no schedule; run 'rclonex schedule enable docs'"
+
+    rclonex_run schedule restart bare
+    assert_status 2
+    assert_contains "$RUN_STDERR" "[bare] has no SCHEDULE"
+}
+
 main() {
     harness_main
 }
