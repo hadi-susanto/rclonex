@@ -47,6 +47,9 @@ SYNC_MODE="bisync"
 | `MOUNT_CACHE_DIR` | no | Default `~/.cache/rclone` |
 | `MOUNT_CACHE_MAX_SIZE` | no | Default `1G` (rclone size syntax) |
 | `MOUNT_CACHE_MAX_AGE` | no | Default `720h` (rclone duration syntax) |
+| `SCHEDULE` | no | Sync pairs: when `rclonex schedule enable` syncs it: `15m`, `1h`, `1d`, or a calendar expression such as `Mon..Fri 09:00`. See [Schedules](schedule.md#schedule-values). |
+| `SCHEDULE_AC_POWER` | no | Sync pairs: `true` skips scheduled runs on battery (default `false`) |
+| `SCHEDULE_RANDOM_DELAY` | no | Sync pairs: random delay before each scheduled run, such as `30s`, `5m`, or `1h` |
 | `RCLONE_ARG` | no | One extra rclone flag per line, may repeat; edited by hand. See [advanced features](advanced-features.md#extra-flags-on-every-run-rclone_arg). |
 
 ## Sync pairs and mount pairs
@@ -54,7 +57,7 @@ SYNC_MODE="bisync"
 A pair with `SYNC_MODE` is a **sync pair**: `sync` uses it, and `mount` and
 `service` refuse it. A pair without `SYNC_MODE` is a **mount pair**: `mount`
 and `service` use it, and `sync` refuses it. `MOUNT_*` keys only apply to
-mount pairs. To keep an offline copy and a mount of the same remote, define
+mount pairs, and `SCHEDULE*` keys only to sync pairs. To keep an offline copy and a mount of the same remote, define
 two pairs with different `LOCAL` directories.
 
 ## Naming a mount
@@ -69,7 +72,7 @@ there, use a `LOCAL` such as `/media/OneDrive`.
 ## Defaults in `rclonex.conf`
 
 `rclonex.conf` uses the same format and accepts only `FILTER_FROM` and the
-`MOUNT_CACHE_*` keys (not `RCLONE_ARG`). A value in a pair file always wins over the default.
+`MOUNT_CACHE_*` keys (not `RCLONE_ARG` or the `SCHEDULE*` keys). A value in a pair file always wins over the default.
 Change it with `rclonex edit --global`.
 
 ```ini
