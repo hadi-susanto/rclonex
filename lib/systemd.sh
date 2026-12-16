@@ -664,9 +664,9 @@ unit_is_self() {
 #
 # Parameters:
 #   files_name    Name of the indexed array that receives the sorted paths.
-#   kind          Optional: mount (rclonex-*.service of that kind) or
-#                 schedule (the rclonex-*.timer files). Without it, every
-#                 rclonex-*.service.
+#   kind          Optional: mount (the rclonex-*.service files of that kind)
+#                 or schedule (the rclonex-*.timer files of that kind).
+#                 Without it, every rclonex-*.service.
 #
 # shellcheck disable=SC2034 # list_files_ref writes to the caller's array
 unit_list_files() {
@@ -689,7 +689,7 @@ unit_list_files() {
             continue
         fi
 
-        if [[ "$kind" == "mount" && "$(unit_kind "$list_file")" != "mount" ]]; then
+        if [[ -n "$kind" && "$(unit_kind "$list_file")" != "$kind" ]]; then
             continue
         fi
 

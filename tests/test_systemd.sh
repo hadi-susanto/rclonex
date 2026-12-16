@@ -220,6 +220,8 @@ test_list_files_filters_kinds_and_skips_templates() {
     printf '# Managed by rclonex\n# Kind: schedule\n' > "$(__unit docs)"
     printf '# Managed by rclonex\n# Kind: schedule\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.timer"
     printf '# Managed by rclonex\n# Kind: notify\n' > "$RCLONEX_UNIT_DIR/rclonex-notify@.service"
+    # A timer without a kind line is not a schedule rclonex wrote.
+    printf '[Timer]\nOnCalendar=daily\n' > "$RCLONEX_UNIT_DIR/rclonex-mine.timer"
 
     unit_list_files files
     assert_eq "$(__unit docs) $(__unit old) $(__unit photos)" "${files[*]}"
