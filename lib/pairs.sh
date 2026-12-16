@@ -1085,6 +1085,53 @@ pair_write() {
 }
 
 ##
+# pair_update <pair> <changes_name>
+#
+# Applies key changes to a pair file in place: they are written to a temp
+# copy (pair_apply_changes keeps comments and order), which replaces the
+# file only when it loads as a valid pair.
+#
+# Parameters:
+#   pair            Pair ID.
+#   changes_name    Name of the associative array of KEY -> new value; an
+#                   empty value removes the key.
+#
+# Returns:
+#   1 when the copy cannot be written or is invalid, or the file cannot be
+#   replaced (logged); the pair file is then unchanged.
+#
+# shellcheck disable=SC2034 # update_config is filled by pair_load_file
+pair_update() {
+    local pair="$1"
+    local changes_name="$2"
+    local -A update_config=()
+    local update_file
+    local update_tmp
+
+    update_file="$(pair_file "$pair")" || return 1
+
+    if ! update_tmp="$(mktemp "${update_file%/*}/.${update_file##*/}.update.XXXXXX")"; then
+        log_error "Cannot create a temporary file next to $update_file"
+
+        return 1
+    fi
+
+    if ! pair_apply_changes "$update_file" "$update_tmp" "$changes_name" PAIR_KEYS \
+        || ! pair_load_file "$update_tmp" "$pair" update_config; then
+        rm -f -- "$update_tmp"
+
+        return 1
+    fi
+
+    if ! mv -f -- "$update_tmp" "$update_file"; then
+        rm -f -- "$update_tmp"
+        log_error "Cannot replace $update_file"
+
+        return 1
+    fi
+}
+
+##
 # pair_apply_changes <src> <dest> <changes_name> <keys_name>
 #
 # Writes src to dest with changes applied, line by line: a KEY= line whose
