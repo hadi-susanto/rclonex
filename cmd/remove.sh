@@ -106,6 +106,13 @@ main() {
     file="$(pair_file "$pair")"
     unit="$(unit_path "$pair")"
 
+    if [[ -e "$(unit_path "$pair" timer)" || -L "$(unit_path "$pair" timer)" ]] \
+        || { [[ -e "$unit" ]] && [[ "$(unit_kind "$unit")" == "schedule" ]]; }; then
+        log_error "[$pair] has a schedule; run 'rclonex schedule disable $pair' first"
+
+        return 1
+    fi
+
     if [[ -e "$unit" || -L "$unit" ]]; then
         log_error "[$pair] has a service unit ($unit); run 'rclonex service disable $pair' first"
 
