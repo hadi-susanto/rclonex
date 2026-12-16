@@ -135,11 +135,14 @@ EOF
 __help_add() {
     cat <<'EOF'
 Usage: rclonex add <pair> [-r R] [-l L] [-s M] [-f F] [mount options]
+                         [schedule options]
 
 Creates pairs.d/<pair>.conf. Missing values are asked for on a terminal;
 without one, --remote and --local are required. An existing pair is never
 overwritten. For a mount pair (sync mode none) on a terminal, it offers to
-set the mount options too; an empty answer keeps the default.
+set the mount options too; an empty answer keeps the default. For a sync
+pair it offers to set a schedule; add never enables it (run 'rclonex
+schedule enable <pair>').
 
 Extra rclone flags are not set by add: write them by hand in the pair file
 as RCLONE_ARG lines (see docs/advanced-features.md).
@@ -162,9 +165,16 @@ Mount options (mount pairs only: no -s, or -s none):
   --cache-max-size S     Cache size limit, such as 10G (MOUNT_CACHE_MAX_SIZE)
   --cache-max-age A      Cache age limit, such as 720h (MOUNT_CACHE_MAX_AGE)
 
+Schedule options (sync pairs only; see 'rclonex help schedule'):
+  --schedule SPEC        15m, 1h, 1d, or a calendar expression (SCHEDULE)
+  --on-ac-power          Skip scheduled runs on battery (SCHEDULE_AC_POWER)
+  --random-delay D       Random delay before each run, such as 5m
+                         (SCHEDULE_RANDOM_DELAY)
+
 Examples:
   rclonex add documents
   rclonex add documents -r onedrive:Documents -l ~/Documents -s bisync
+  rclonex add backup -r onedrive:Backup -l ~/Backup -s copy-push --schedule 1d
   rclonex add onedrive -r onedrive: -l /media/OneDrive --vol-name OneDrive --cache-mode full
 EOF
 }

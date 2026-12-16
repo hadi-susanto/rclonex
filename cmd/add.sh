@@ -7,6 +7,8 @@ source "$RCLONEX_LIB/log.sh"
 source "$RCLONEX_LIB/pairs.sh"
 # shellcheck source=lib/prompt.sh
 source "$RCLONEX_LIB/prompt.sh"
+# shellcheck source=lib/schedule.sh
+source "$RCLONEX_LIB/schedule.sh"
 
 # shellcheck disable=SC2034 # namerefs write to the caller's arrays
 __parse_args() {
@@ -38,7 +40,8 @@ __parse_args() {
     while (( $# > 0 )); do
         case "$1" in
             -r | --remote | -l | --local | -s | --sync-mode | -f | --filter-from | \
-                --vol-name | --cache-mode | --cache-dir | --cache-max-size | --cache-max-age)
+                --vol-name | --cache-mode | --cache-dir | --cache-max-size | --cache-max-age | \
+                --schedule | --random-delay)
                 if (( $# < 2 )) || [[ -z "$2" || "$2" == -* ]]; then
                     log_error "Option $1 requires a value"
 
@@ -81,10 +84,23 @@ __parse_args() {
                     --cache-max-age)
                         key=MOUNT_CACHE_MAX_AGE
                         ;;
+
+                    --schedule)
+                        key=SCHEDULE
+                        ;;
+
+                    --random-delay)
+                        key=SCHEDULE_RANDOM_DELAY
+                        ;;
                 esac
 
                 options_ref["$key"]="$2"
                 shift 2
+                ;;
+
+            --on-ac-power)
+                options_ref[SCHEDULE_AC_POWER]="true"
+                shift
                 ;;
 
             -h | --help)
@@ -127,6 +143,21 @@ __has_mount_flags() {
     return 1
 }
 
+# Returns 0 when any schedule flag was given.
+__has_schedule_flags() {
+    local options_name="$1"
+    local -n schedule_options_ref="$options_name"
+    local key
+
+    for key in "${PAIR_SCHEDULE_KEYS[@]}"; do
+        if [[ -n "${schedule_options_ref[$key]}" ]]; then
+            return 0
+        fi
+    done
+
+    return 1
+}
+
 # shellcheck disable=SC2178 # namerefs to the caller's arrays
 __validate_options() {
     local options_name="$1"
@@ -147,7 +178,7 @@ __validate_options() {
         return 2
     fi
 
-    for key in REMOTE LOCAL SYNC_MODE FILTER_FROM "${PAIR_MOUNT_KEYS[@]}"; do
+    for key in REMOTE LOCAL SYNC_MODE FILTER_FROM "${PAIR_MOUNT_KEYS[@]}" SCHEDULE_RANDOM_DELAY; do
         if [[ -z "${options_ref[$key]}" ]]; then
             continue
         fi
@@ -166,6 +197,19 @@ __validate_options() {
         return 2
     fi
 
+    # Without a terminal the sync mode cannot be asked; on one it is asked
+    # without "none" (__prompt_missing).
+    if __has_schedule_flags "$options_name" \
+        && [[ "${options_ref[SYNC_MODE]}" == "none" || ( -z "${options_ref[SYNC_MODE]}" && ! -t 0 ) ]]; then
+        log_error "Schedule settings only apply to sync pairs: add --sync-mode"
+
+        return 2
+    fi
+
+    if [[ -n "${options_ref[SCHEDULE]}" ]] && ! schedule_valid "${options_ref[SCHEDULE]}"; then
+        return 2
+    fi
+
     if [[ -n "${options_ref[REMOTE]}" && -n "${options_ref[LOCAL]}" ]]; then
         return 0
     fi
@@ -177,10 +221,13 @@ __validate_options() {
     fi
 }
 
-# Fills missing values by prompting. Only runs on a terminal.
+# Fills missing values by prompting. Only runs on a terminal. With schedule
+# flags the pair must sync, so "none" is not offered.
 __prompt_missing() {
     local options_name="$1"
+    local schedule_flags="$2"
     local -n prompt_options_ref="$options_name"
+    local -a modes=(none "${PAIR_SYNC_MODES[@]}")
     local value=""
 
     if [[ -z "${prompt_options_ref[REMOTE]}" ]]; then
@@ -195,7 +242,11 @@ __prompt_missing() {
 
     if [[ -z "${prompt_options_ref[SYNC_MODE]}" ]]; then
         value=""
-        ask_choice "$(pair_key_prompt SYNC_MODE)" value none "${PAIR_SYNC_MODES[@]}" || return $?
+        if (( schedule_flags )); then
+            modes=("${PAIR_SYNC_MODES[@]}")
+        fi
+
+        ask_choice "$(pair_key_prompt SYNC_MODE)" value "${modes[@]}" || return $?
         prompt_options_ref[SYNC_MODE]="$value"
     fi
 }
@@ -235,16 +286,46 @@ __prompt_mount_settings() {
     done
 }
 
-# Prompts on a terminal: missing values, then (for a mount pair given no
-# mount flags) the optional mount settings.
+# Asks for the schedule settings of a sync pair (D80): SCHEDULE, then AC
+# power and the random delay; an empty delay leaves the key out.
+# shellcheck disable=SC2034 # schedule_prompt_ref writes to the caller's array
+__prompt_schedule_settings() {
+    local options_name="$1"
+    local -n schedule_prompt_ref="$options_name"
+    local value=""
+
+    ask_valid_text "$(pair_key_prompt SCHEDULE)" "" value schedule_valid || return $?
+    schedule_prompt_ref[SCHEDULE]="$value"
+
+    if ask_confirm "Only run on AC power?" 0; then
+        schedule_prompt_ref[SCHEDULE_AC_POWER]="true"
+    fi
+
+    value=""
+    ask_valid_text "$(pair_key_prompt SCHEDULE_RANDOM_DELAY)" "" value pair_validate_input SCHEDULE_RANDOM_DELAY || return $?
+    schedule_prompt_ref[SCHEDULE_RANDOM_DELAY]="$value"
+}
+
+# Prompts on a terminal: missing values, then the optional mount settings
+# (a mount pair given no mount flags) or schedule settings (a sync pair
+# given no schedule flags).
 __prompt_all() {
     local options_name="$1"
     local mount_flags="$2"
+    local schedule_flags="$3"
     local -n all_options_ref="$options_name"
 
-    __prompt_missing "$options_name" || return $?
+    __prompt_missing "$options_name" "$schedule_flags" || return $?
 
-    if (( mount_flags )) || [[ "${all_options_ref[SYNC_MODE]}" != "none" ]]; then
+    if [[ "${all_options_ref[SYNC_MODE]}" != "none" ]]; then
+        if (( ! schedule_flags )) && ask_confirm "Run it on a schedule?" 0; then
+            __prompt_schedule_settings "$options_name" || return $?
+        fi
+
+        return 0
+    fi
+
+    if (( mount_flags )); then
         return 0
     fi
 
@@ -263,6 +344,7 @@ main() {
     local local_dir
     local filter_file
     local mount_flags=0
+    local schedule_flags=0
     local key
     local status
 
@@ -288,9 +370,13 @@ main() {
         options[SYNC_MODE]="none"
     fi
 
+    if __has_schedule_flags options; then
+        schedule_flags=1
+    fi
+
     if [[ -t 0 ]]; then
         status=0
-        __prompt_all options "$mount_flags" || status=$?
+        __prompt_all options "$mount_flags" "$schedule_flags" || status=$?
 
         if (( status != 0 )); then
             log_warn "Cancelled; nothing was written"
@@ -323,6 +409,10 @@ main() {
         if [[ ! -f "$filter_file" ]]; then
             log_warn "FILTER_FROM $filter_file does not exist yet"
         fi
+    fi
+
+    if [[ -n "${options[SCHEDULE]}" ]]; then
+        log_info "Enable it with 'rclonex schedule enable $pair'"
     fi
 }
 
