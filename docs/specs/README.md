@@ -22,6 +22,7 @@ spec into shippable steps and fill in the details it leaves open.
 | 10 | `docs/split-readme` | [10-docs-split.md](10-docs-split.md) | 9b |
 | 11 | `chore/service-subcommands` | [11-service-subcommands.md](11-service-subcommands.md) | 10 |
 | 12a | `feature/sync-lock` | [12a-sync-lock.md](12a-sync-lock.md) | 11 |
+| 12b | `feature/schedule` | [12b-schedule.md](12b-schedule.md) | 12a |
 
 ## Rules for every branch
 
@@ -134,3 +135,18 @@ that introduces them. Confirmed ones are marked.
 | D66 | **Confirmed.** User docs are split by topic: `README.md` stays the landing page (requirements, install, quick start, links, safety notes) and the details move to lowercase `docs/configuration.md`, `docs/commands.md`, and `docs/services.md`; `docs/advanced-features.md` stays where it is. A new feature gets its own page (`docs/<feature>.md`). `tests/test_docs.sh` (renamed from `test_readme.sh`, D21) runs the `rclonex` examples of every user doc and checks their relative links and anchors. | 10 |
 | D67 | **Confirmed.** A command whose actions share little routes each action to a sub-command script `cmd/<command>/<action>.sh`, started with `exec bash` by the command script, which only picks the action. `service` is split first; `schedule` follows the same layout. Options may come before the action; a second action word is refused, so a pair named like an action goes after `--`. Each sub-command parses only its own options, and code two sub-commands share goes to `lib/`. | 11 |
 | D68 | **Confirmed.** `sync` takes a per-pair `flock` lock (`lib/lock.sh`) for each pair's run, `--dry-run` included, in `$RCLONEX_LOCK_DIR`, else `$XDG_RUNTIME_DIR/rclonex`, else `${XDG_STATE_HOME:-~/.local/state}/rclonex/locks`. A locked pair fails at once with the holder's PID and the lock path (no `--wait`); rclonex never suggests deleting the file. `flock` is required: without it no pair syncs and `check` FAILs. Locks are per pair name, not per LOCAL. After every failed bisync, a hint says rclone's own bisync lock may be held by another (for example manual) bisync or left by an interrupted run. | 12a |
+| D69 | **Confirmed.** `schedule enable\|disable\|status\|restart` mirrors `service` as sub-commands (D67), plus the unit-only `ready` (`ExecCondition=`) and `notify` (failure notice). | 12b |
+| D70 | **Confirmed.** A schedule is `rclonex-<pair>.service` (oneshot, `sync <pair> -y`) plus `rclonex-<pair>.timer`. Every unit rclonex writes has a second marker line `# Kind: mount\|schedule\|notify` (none means mount). A shared `rclonex-notify@.service` template sends failure notices; unit names with `@` are never pairs. | 12b |
+| D71 | **Confirmed.** `SCHEDULE` is `<n>m` (n divides 60), `<n>h` (n divides 24), `1d`, or a calendar expression, normalized by `systemd-analyze calendar` into `OnCalendar=`. Only `lib/schedule.sh` runs `systemd-analyze`; the parser accepts any non-empty value. | 12b |
+| D72 | **Confirmed.** `SCHEDULE_AC_POWER` (`true`/`false`) and `SCHEDULE_RANDOM_DELAY` (`<n>s\|m\|h`) are sync-pair keys, pair files only. | 12b |
+| D73 | **Confirmed.** `schedule enable` shows the plan and asks for every sync mode unless `-y`; exit 2 without a terminal. | 12b |
+| D74 | **Confirmed.** `enable` options are written to the pair file first; a missing `SCHEDULE` is asked on a terminal, else exit 2; no default. | 12b |
+| D75 | **Confirmed.** `enable` on a `bisync` pair always warns that the first run needs `--resync`; it never refuses. | 12b |
+| D76 | **Confirmed.** `restart` rebuilds the units from the pair file and restarts only the timer; `enable` restarts an active timer whose units changed. | 12b |
+| D77 | **Confirmed.** `schedule ready` skips a run (exit 1) only when a configured remote is unreachable or another sync holds the pair's lock; anything else lets `sync` run and fail. | 12b |
+| D78 | **Confirmed.** `OnFailure=rclonex-notify@%n.service` runs `rclonex schedule notify`, which uses `notify-send` when present and otherwise only logs. `SuccessExitStatus=130 143` keeps interrupted runs from counting as failures. | 12b |
+| D79 | **Confirmed.** `schedule enable` prints no linger warning. | 12b |
+| D80 | **Confirmed.** `add` takes `--schedule`, `--on-ac-power`, `--random-delay` and asks "Run it on a schedule?" for sync pairs on a terminal; `edit` asks the keys for sync pairs. With a schedule, removing `SYNC_MODE` or unsetting `SCHEDULE` is refused, schedule edits warn to restart, and a switch to a deleting mode warns. | 12b |
+| D81 | **Confirmed.** `list` shows the timer in `ENABLED`/`ACTIVE` for sync pairs and appends `SCHEDULE`. `check`, `remove`, `service`, `mount`, `unmount`, `edit`, and `install.sh --uninstall` know the unit kind (`unit_kind`, `unit_mount_active`); `enable` and `check` require systemd 243. | 12b |
+| D82 | **Confirmed.** `schedule status` columns: pair, enabled, next run, last run, result, schedule, pair file, managed; times as systemd prints them. | 12b |
+| D83 | **Confirmed.** `docs/schedule.md` is the user page, with an `OnCalendar` primer and a cron table. | 12b |
