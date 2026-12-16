@@ -71,20 +71,22 @@ __validate_options() {
     fi
 }
 
-# Fills state_name with ENABLED/ACTIVE: "-" without a unit, "?" when the
-# user manager cannot be reached. manager_name caches that check
-# (-1 unknown, 1 reachable, 0 not).
+# Fills state_name with ENABLED/ACTIVE of the pair's service, or of its
+# timer when suffix is "timer": "-" without a unit, "?" when the user
+# manager cannot be reached. manager_name caches that check (-1 unknown,
+# 1 reachable, 0 not).
 # shellcheck disable=SC2034,SC2178 # namerefs write to the caller's variables
 __service_state() {
     local pair="$1"
     local manager_name="$2"
     local state_name="$3"
+    local suffix="${4:-service}"
     local -n manager_ref="$manager_name"
     local -n service_state_ref="$state_name"
     local unit
 
     service_state_ref=([ENABLED]="-" [ACTIVE]="-")
-    unit="$(unit_path "$pair")"
+    unit="$(unit_path "$pair" "$suffix")"
 
     if [[ ! -e "$unit" ]]; then
         return 0
@@ -104,7 +106,8 @@ __service_state() {
         return 0
     fi
 
-    unit_state "$pair" "$state_name"
+    # A sync pair's unit is its schedule: show the timer (D81).
+    unit_state "$pair" "$state_name" "$suffix"
 }
 
 # Shows $HOME/... as ~/... for the table only.
@@ -149,7 +152,7 @@ main() {
         return 0
     fi
 
-    rows=($'PAIR\tREMOTE\tLOCAL\tSYNC\tMOUNTED\tENABLED\tACTIVE\tARGS')
+    rows=($'PAIR\tREMOTE\tLOCAL\tSYNC\tMOUNTED\tENABLED\tACTIVE\tARGS\tSCHEDULE')
 
     for pair in "${pairs[@]}"; do
         local -A config=()
@@ -167,11 +170,16 @@ main() {
             none) mounted="no" ;;
         esac
 
-        __service_state "$pair" manager state
+        if [[ -n "${config[SYNC_MODE]}" ]]; then
+            __service_state "$pair" manager state timer
+        else
+            __service_state "$pair" manager state
+        fi
 
         if (( options[PORCELAIN] )); then
-            # ARGS is appended, so scripts reading the first seven fields keep working (D64).
-            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pair" "${config[REMOTE]}" "${config[LOCAL]}" "${config[SYNC_MODE]}" "$mounted" "${state[ENABLED]}" "${state[ACTIVE]}" "${#pair_args[@]}"
+            # ARGS and SCHEDULE are appended, so scripts reading the first
+            # fields keep working (D64, D81).
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pair" "${config[REMOTE]}" "${config[LOCAL]}" "${config[SYNC_MODE]}" "$mounted" "${state[ENABLED]}" "${state[ACTIVE]}" "${#pair_args[@]}" "${config[SCHEDULE]}"
             continue
         fi
 
@@ -181,7 +189,7 @@ main() {
             args_shown="-"
         fi
 
-        rows+=("$pair"$'\t'"${config[REMOTE]}"$'\t'"$(__display_path "${config[LOCAL]}")"$'\t'"${config[SYNC_MODE]:--}"$'\t'"$mounted"$'\t'"${state[ENABLED]}"$'\t'"${state[ACTIVE]}"$'\t'"$args_shown")
+        rows+=("$pair"$'\t'"${config[REMOTE]}"$'\t'"$(__display_path "${config[LOCAL]}")"$'\t'"${config[SYNC_MODE]:--}"$'\t'"$mounted"$'\t'"${state[ENABLED]}"$'\t'"${state[ACTIVE]}"$'\t'"$args_shown"$'\t'"${config[SCHEDULE]:--}")
     done
 
     if (( ! options[PORCELAIN] && ${#rows[@]} > 1 )); then
