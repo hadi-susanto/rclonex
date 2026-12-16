@@ -390,9 +390,11 @@ Read-only health check. Prints one line per check (OK, WARN, FAIL, SKIP,
 INFO) and a summary on stderr: rclone and its version, fusermount3 and
 mountpoint, rclonex.conf, ignored files in pairs.d, and for each pair its
 file, remote (configured and reachable), LOCAL directory, FILTER_FROM
-file, and whether a sync pair still has a service. Then services: the
-systemd user manager, each rclonex unit (its command exists, orphan units),
-linger, and the manager's PATH and RCLONE_CONFIG.
+file, whether a sync pair still has a service, and its SCHEDULE (valid,
+enabled, units up to date). Then services and schedules: the systemd user
+manager, each rclonex unit (its command exists, orphan units), linger, the
+manager's PATH and RCLONE_CONFIG, and for schedules systemd 243 or newer,
+systemd-analyze, and notify-send.
 
 Arguments:
   <pair>        Check only this pair and its unit (plus rclone, fuse, and

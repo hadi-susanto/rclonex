@@ -434,6 +434,91 @@ test_missing_flock_fails() {
     assert_contains "$RUN_STDOUT" "FAIL  flock not found (part of util-linux); sync cannot lock pairs"
 }
 
+# --- schedules (D81) ---------------------------------------------------------
+
+# __scheduled <spec>: the healthy pair "docs" (copy-push) with SCHEDULE=<spec>
+# and its schedule enabled.
+__scheduled() {
+    __healthy
+    __put docs.conf "REMOTE=od:Docs"$'\n'"LOCAL=$SANDBOX/docs"$'\n'"SYNC_MODE=copy-push"$'\n'"SCHEDULE=$1"$'\n'
+    mock_reply systemctl.show-environment 0 "PATH=$SANDBOX/bin:/usr/bin:/bin"$'\n'
+    rclonex_run schedule enable docs -y
+    assert_status 0
+}
+
+test_enabled_schedule_is_ok_and_does_not_need_linger() {
+    __scheduled 15m
+    mock_reply systemctl.is-enabled 0 $'enabled\n'
+    mock_reply loginctl 0 $'no\n'
+
+    rclonex_run check
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "OK    docs: schedule 15m (*-*-* *:00/15:00)"
+    assert_contains "$RUN_STDOUT" "OK    docs: schedule (enabled,"
+    assert_contains "$RUN_STDOUT" "INFO  linger is off"
+    assert_contains "$(mock_calls systemctl)" "is-enabled rclonex-docs.timer"
+}
+
+test_changed_schedule_warns_to_restart() {
+    __scheduled 15m
+    __put docs.conf "REMOTE=od:Docs"$'\n'"LOCAL=$SANDBOX/docs"$'\n'"SYNC_MODE=copy-push"$'\n'"SCHEDULE=1h"$'\n'
+
+    rclonex_run check docs
+
+    assert_contains "$RUN_STDOUT" "WARN  docs: schedule units differ from the pair file (run 'rclonex schedule restart docs')"
+}
+
+test_schedule_set_but_not_enabled_and_invalid_schedule() {
+    __healthy
+    __put docs.conf "REMOTE=od:Docs"$'\n'"LOCAL=$SANDBOX/docs"$'\n'"SYNC_MODE=push"$'\n'"SCHEDULE=1d"$'\n'
+
+    rclonex_run check docs
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "INFO  docs: SCHEDULE 1d is set but not enabled (run 'rclonex schedule enable docs')"
+
+    __put docs.conf "REMOTE=od:Docs"$'\n'"LOCAL=$SANDBOX/docs"$'\n'"SYNC_MODE=push"$'\n'"SCHEDULE=45m"$'\n'
+    rclonex_run check docs
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "FAIL  docs: SCHEDULE 45m does not divide an hour or a day evenly"
+}
+
+test_mount_pair_with_schedule_keys_and_units() {
+    __scheduled 15m
+    __put docs.conf "REMOTE=od:Docs"$'\n'"LOCAL=$SANDBOX/docs"$'\n'"SCHEDULE=15m"$'\n'
+
+    rclonex_run check docs
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "WARN  docs: SCHEDULE have no effect on a mount pair"
+    assert_contains "$RUN_STDOUT" "FAIL  docs: mount pair has a schedule, which cannot sync it (run 'rclonex schedule disable docs')"
+    assert_not_contains "$RUN_STDOUT" "sync pair has a service"
+}
+
+test_orphan_and_moved_schedule() {
+    __scheduled 15m
+    sed -i "s|$RCLONEX_REPO_DIR/rclonex|/old/place/rclonex|g" "$RCLONEX_UNIT_DIR/rclonex-docs.service"
+    rm -f "$RCLONEX_CONFIG_DIR/pairs.d/docs.conf"
+
+    rclonex_run check
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "FAIL  docs: schedule runs /old/place/rclonex, which is missing (repo moved? run 'rclonex schedule restart docs')"
+    assert_contains "$RUN_STDOUT" "WARN  docs: orphan schedule (no pair file; every run fails): run 'rclonex schedule disable docs'"
+}
+
+test_schedule_tools_old_systemd_and_missing_notify_send() {
+    __scheduled 15m
+    mock_reply systemctl 0 $'systemd 239 (239)\n'
+    mock_missing notify-send
+
+    rclonex_run check
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "FAIL  systemd 239 is too old for schedules"
+    assert_contains "$RUN_STDOUT" "INFO  notify-send not found; failed scheduled runs are only in the journal"
+}
+
 main() {
     harness_main
 }
