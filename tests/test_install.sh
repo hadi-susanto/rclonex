@@ -170,6 +170,8 @@ test_uninstall_lists_managed_units_and_warns_about_the_clone() {
     mkdir -p "$RCLONEX_UNIT_DIR"
     printf '# Managed by rclonex\n[Unit]\n' > "$RCLONEX_UNIT_DIR/rclonex-photos.service"
     printf '[Unit]\n' > "$RCLONEX_UNIT_DIR/rclonex-mine.service"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.service"
+    printf '# Managed by rclonex\n# Kind: notify\n' > "$RCLONEX_UNIT_DIR/rclonex-notify@.service"
     __install --bin-dir "$HOME/bin"
 
     __install --bin-dir "$HOME/bin" --uninstall
@@ -177,7 +179,9 @@ test_uninstall_lists_managed_units_and_warns_about_the_clone() {
     assert_status 0
     assert_contains "$RUN_STDERR" "break if $RCLONEX_REPO_DIR is deleted"
     assert_contains "$RUN_STDERR" "$RCLONEX_REPO_DIR/rclonex service disable photos"
+    assert_contains "$RUN_STDERR" "$RCLONEX_REPO_DIR/rclonex schedule disable docs"
     assert_not_contains "$RUN_STDERR" "disable mine"
+    assert_not_contains "$RUN_STDERR" "notify@"
     assert_file "$RCLONEX_UNIT_DIR/rclonex-photos.service"
 }
 
