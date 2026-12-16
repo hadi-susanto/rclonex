@@ -2,8 +2,8 @@
 
 rclonex is a pure-Bash wrapper around `rclone` that manages named **pairs**
 (a remote path plus a local directory). One pair definition drives syncing
-(`sync`), one-off mounts (`mount`), and permanent mounts as systemd user
-services (`service`). There is no build step. Tests are plain Bash under
+(`sync`), scheduled syncs as systemd user timers (`schedule`), one-off mounts
+(`mount`), and permanent mounts as systemd user services (`service`). There is no build step. Tests are plain Bash under
 `tests/` and run with `tests/run.sh`.
 
 ## Doc Map
@@ -20,6 +20,7 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | `docs/configuration.md` | User docs: config directory, pair file format and keys, pair kinds, `rclonex.conf`, environment variables |
 | `docs/commands.md` | User docs: every command, its options, and exit codes |
 | `docs/services.md` | User docs: mount pairs as systemd user services |
+| `docs/schedule.md` | User docs: sync pairs on systemd user timers, `SCHEDULE` values, calendar primer |
 | `docs/advanced-features.md` | User docs for advanced use: passing rclone flags with `--` and `RCLONE_ARG` |
 | `docs/specs/` | Per-branch implementation specs and open decisions (D1–D67) |
 
@@ -37,8 +38,8 @@ The general rules are in `AGENTS.md`. Specific to this project:
 - Validate with `tests/run.sh`. Every test runs in a sandbox: a temp `HOME`
   with `XDG_*` unset, `RCLONEX_CONFIG_DIR`/`RCLONEX_UNIT_DIR`/
   `RCLONEX_LOCK_DIR` inside it, and
-  mock `rclone`, `systemctl`, `fusermount3`, `fusermount`, `loginctl`, and
-  `mountpoint` first on `PATH`.
+  mock `rclone`, `systemctl`, `fusermount3`, `fusermount`, `loginctl`,
+  `mountpoint`, `systemd-analyze`, and `notify-send` first on `PATH`.
 
 ## Layout
 
@@ -57,6 +58,8 @@ cmd/sync.sh              # push | pull | bisync | copy-* | move-*
 cmd/mount.sh  unmount.sh # foreground/background mount of a pair
 cmd/service.sh           # router: enable | disable | status | restart <pair>
 cmd/service/<action>.sh  # one sub-command per action (enable, disable, ...)
+cmd/schedule.sh          # router: enable | disable | status | restart | ready | notify
+cmd/schedule/<action>.sh # one sub-command per action
 cmd/check.sh             # doctor: rclone, fuse, remotes, linger, stale units
 lib/log.sh  lib/color.sh
 lib/prompt.sh            # console prompts (read): ask_text, ask_confirm, ask_choice
@@ -65,6 +68,7 @@ lib/pairs.sh             # discover/parse/validate pairs.d and rclonex.conf
 lib/systemd.sh           # unit write/remove/state, daemon-reload
 lib/fuse.sh              # fusermount3/fusermount, mount state (mounted/stale/none), unmount
 lib/lock.sh              # per-name flock locks (sync's per-pair lock)
+lib/schedule.sh          # SCHEDULE values: intervals, calendar expressions, next runs
 tests/run.sh             # test runner: tests/run.sh [file...]
 tests/lib/harness.sh     # sandbox, asserts, mock helpers (sourced by tests)
 tests/mocks/mock         # generic mock linked as rclone, systemctl, ...
@@ -103,6 +107,7 @@ tests/fixtures/          # fixture test files for the runner's own tests
 | `mount <pair> [--foreground] [-- <rclone args>...]` | Mount pairs only. Creates a missing LOCAL and refuses a non-empty one. Without `--foreground`, uses rclone `--daemon`. Refuses while the pair's service is active or LOCAL is already a mount point. With `--foreground`, finishes with `exec rclone mount ...` so the process keeps its PID (required for `Type=notify`). Arguments after `--` go to `rclone mount` unchanged, before `--daemon`; `--daemon` among them exits 2 (D55). Logs the full rclone command in both modes (D56). |
 | `unmount <pair>` | `fusermount3 -u` (falls back to `fusermount -u`) on LOCAL. Refuses if the pair's service owns the mount (points to `service disable`/`restart`). Clears a stale mount (below). |
 | `service enable\|disable\|status\|restart [<pair>]` | Manages `rclonex-<pair>.service` (see below). `status` without a pair lists all rclonex units; `status --porcelain` prints tab-separated rows. |
+| `schedule enable\|disable\|status\|restart [<pair>]` | Runs a sync pair on a timer (see Schedules below). `enable [--schedule S] [--on-ac-power] [--random-delay D] [-y]` saves the options in the pair file, shows the plan, asks unless `-y`. `ready <pair>` and `notify <unit>` are used only by the units. |
 | `check [<pair>] [--offline]` | One `OK`/`WARN`/`FAIL`/`SKIP`/`INFO` line per check on stdout, summary on stderr: rclone present and version, fusermount, `flock`, pair files parse, remotes exist (`rclone listremotes`), remotes reachable (skipped with `--offline`), LOCAL usable, unit `ExecStart` path exists, orphan units without a pair, sync pairs that have a unit (D47), linger state (`loginctl show-user`). Exit 1 on any FAIL. Read-only. |
 
 Exit codes: 0 = success, 1 = failure, 2 = usage error or a confirmation that
@@ -141,14 +146,18 @@ ${XDG_CONFIG_HOME:-$HOME/.config}/rclonex/
   | `MOUNT_CACHE_DIR` | no | Default `$HOME/.cache/rclone` |
   | `MOUNT_CACHE_MAX_SIZE` | no | Default `1G` (rclone size syntax) |
   | `MOUNT_CACHE_MAX_AGE` | no | Default `720h` (rclone duration syntax) |
+  | `SCHEDULE` | no | Sync pairs: `<n>m` (n divides 60), `<n>h` (n divides 24), `1d`, or a systemd calendar expression (D71) |
+  | `SCHEDULE_AC_POWER` | no | `true` or `false` (default `false`) |
+  | `SCHEDULE_RANDOM_DELAY` | no | `^[1-9][0-9]*[smh]$` |
 
 - **Pair kinds:** a pair with `SYNC_MODE` is a sync pair, one without it is a
   mount pair. `sync` refuses mount pairs and any `LOCAL` that is currently a
   mount point; `mount` and `service enable` refuse sync pairs. To keep an
   offline copy and a mount of the same remote, use two pairs with different
-  `LOCAL` directories. `MOUNT_*` keys only apply to mount pairs.
+  `LOCAL` directories. `MOUNT_*` keys only apply to mount pairs, `SCHEDULE*`
+  keys only to sync pairs (`PAIR_SCHEDULE_KEYS`).
 - `rclonex.conf` accepts only the `MOUNT_CACHE_*` keys and `FILTER_FROM` as
-  defaults. A pair's own value always wins. `MOUNT_*` keys left in a sync
+  defaults (`SCHEDULE*` keys there are errors). A pair's own value always wins. `MOUNT_*` keys left in a sync
   pair's file are ignored, not errors (D46).
 - `RCLONE_ARG` (D57–D65) passes extra rclone flags, one argument per line,
   so nothing is ever split. It is the only key that may repeat, is allowed
@@ -216,6 +225,40 @@ never used on a live mount. `list` shows `stale`, `check` warns, `sync` and
   `service enable` report this and print `loginctl enable-linger "$USER"`; they
   never run it.
 
+## Schedules
+
+Spec: `docs/specs/12b-schedule.md` (D69–D83). User docs: `docs/schedule.md`.
+
+- Units: `rclonex-<pair>.timer` (`OnCalendar=`, `Persistent=true`, optional
+  `RandomizedDelaySec=`, `WantedBy=timers.target`) and
+  `rclonex-<pair>.service` (`Type=oneshot`, `ExecCondition=<rclonex> schedule
+  ready <pair>`, `ExecStart=<rclonex> sync <pair> -y`,
+  `SuccessExitStatus=130 143`, `OnFailure=rclonex-notify@%n.service`,
+  optional `ConditionACPower=true`). The shared template
+  `rclonex-notify@.service` runs `schedule notify %i`; it is written by
+  `enable` and removed with the last schedule. Names with `@` are never pairs.
+- Every unit's second line is `# Kind: mount|schedule|notify` (`unit_kind`;
+  none means mount, D70). `unit_mount_active` is what `mount`, `unmount`,
+  and `edit` check (G3); `service` refuses schedule units and `status`
+  lists mount units only.
+- `SCHEDULE` is checked by `lib/schedule.sh`, never by the parser, so
+  `list` and `sync` never run `systemd-analyze`. Shorthands map to fixed
+  expressions without it; anything else is normalized by `systemd-analyze
+  calendar`.
+- `ready` exits 1 (skip, no failure notice) only when the configured remote
+  is unreachable or the pair's sync lock is held (G1); everything else lets
+  `sync` fail loudly. `notify` uses `notify-send` when present and always
+  exits 0.
+- `enable` needs systemd 243 (`ExecCondition=`), refuses mount pairs,
+  unmanaged units, and a pair with a mount service; it writes only changed
+  files and restarts an active timer when a unit changed. No linger
+  warning (D79). `restart` rebuilds from the pair file; `disable` keeps the
+  `SCHEDULE*` keys and keeps the units when stopping fails.
+- `edit` refuses to remove `SYNC_MODE` or `SCHEDULE` while a timer exists,
+  warns to `schedule restart` after a `SCHEDULE*` change and when a new mode
+  deletes files. `remove` refuses a pair with a schedule. `list` shows a
+  sync pair's timer state and a `SCHEDULE` column (9th porcelain field).
+
 ## install.sh
 
 A bootstrap, run without a clone:
@@ -241,7 +284,8 @@ Options: `[--dir DIR] [--branch B] [--bin-dir DIR] [--force] [--uninstall]`.
   `rclone` or `fusermount3`/`fusermount` is missing.
 - `--uninstall` removes the link only if it points into an rclonex clone
   (D32). It never deletes the clone, config, or units, but prints how to
-  remove them (`service disable`, then the clone and the config dir).
+  remove them (`service disable` or `schedule disable`, then the clone and
+  the config dir).
 - It is standalone: it carries its own small log helpers and does not source
   `lib/`.
 

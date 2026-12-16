@@ -309,16 +309,17 @@ ExecStart=/home/u/apps/rclonex/rclonex schedule notify %i
 
 | Spec | Calendar | Allowed values |
 |---|---|---|
-| `<n>m` | `*:0/<n>` | `n` divides 60: 1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30 |
-| `<n>h` | `0/<n>:00` | `n` divides 24: 1, 2, 3, 4, 6, 8, 12 |
-| `1d` | `daily` | only 1 |
-| anything else | the spec itself | must pass `systemd-analyze calendar` |
+| `<n>m` | `*-*-* *:00/<n>:00` | `n` divides 60: 1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30 |
+| `<n>h` | `*-*-* 00/<n>:00:00` | `n` divides 24: 1, 2, 3, 4, 6, 8, 12 |
+| `1d` | `*-*-* 00:00:00` | only 1 |
+| anything else | the normalized spec | must pass `systemd-analyze calendar` |
 
 - An interval that does not divide evenly (`45m`, `5h`, `2d`) is refused
   with "use a calendar expression instead, for example '*:0/45' runs at :00
   and :45".
-- The result is the normalized form `systemd-analyze calendar` prints (for
-  example `*-*-* *:00/15:00`); that is what the timer holds.
+- A shorthand maps straight to its normalized expression (the table above)
+  without running `systemd-analyze`; anything else becomes the normalized
+  form `systemd-analyze calendar` prints. That is what the timer holds.
 - `<n>m` does not parse as a calendar expression, so the two forms never
   overlap.
 - `schedule_next_runs <calendar> <count> <result_name>`: the next runs from
@@ -326,7 +327,9 @@ ExecStart=/home/u/apps/rclonex/rclonex schedule notify %i
 - `schedule_valid <spec>`: returns 0 when `schedule_to_calendar` accepts it,
   for `ask_valid_text`.
 - `SCHEDULE_RANDOM_DELAY` matches `^[1-9][0-9]*[smh]$`;
-  `SCHEDULE_AC_POWER` is `true` or `false`.
+  `SCHEDULE_AC_POWER` is `true` or `false`. These two are plain value
+  checks in `pair_validate_value` (`lib/pairs.sh`), so the parser applies
+  them; only `SCHEDULE` needs `lib/schedule.sh`.
 
 ## `add`, `edit`, and the pair kind (D80)
 
