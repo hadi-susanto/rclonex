@@ -490,6 +490,80 @@ test_restart_needs_an_enabled_schedule_and_a_schedule_key() {
     assert_contains "$RUN_STDERR" "[bare] has no SCHEDULE"
 }
 
+# --- ready and notify ------------------------------------------------------
+
+test_ready_runs_when_the_remote_is_reachable() {
+    __pair docs copy-push
+    __env
+
+    rclonex_run schedule ready docs
+
+    assert_status 0
+    assert_contains "$(mock_calls rclone)" "rclone lsf"
+}
+
+test_ready_skips_an_unreachable_configured_remote() {
+    __pair docs copy-push
+    __env
+    mock_reply rclone.lsf 1
+
+    rclonex_run schedule ready docs
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[WARN] [docs] remote 'od' unreachable; skipping this run"
+}
+
+test_ready_skips_while_another_sync_holds_the_lock() {
+    __pair docs copy-push
+    __env
+    mkdir -p "$RCLONEX_LOCK_DIR"
+    printf '4242\n' > "$RCLONEX_LOCK_DIR/sync-docs.lock"
+
+    (
+        exec {fd}>>"$RCLONEX_LOCK_DIR/sync-docs.lock"
+        flock -n "$fd"
+        rclonex_run schedule ready docs
+        printf '%s\n%s\n' "$RUN_STATUS" "$RUN_STDERR" > "$SANDBOX/out"
+    )
+
+    assert_eq 1 "$(head -n 1 "$SANDBOX/out")"
+    assert_contains "$(cat "$SANDBOX/out")" "[docs] already syncing (PID 4242); skipping this run"
+
+    rclonex_run schedule ready docs
+    assert_status 0
+}
+
+test_ready_lets_other_problems_fail_in_sync() {
+    __pair docs copy-push
+    mock_reply rclone.listremotes 0 $'other:\n'
+
+    rclonex_run schedule ready docs
+    assert_status 0
+
+    rclonex_run schedule ready nope
+    assert_status 0
+}
+
+test_notify_uses_notify_send() {
+    rclonex_run schedule notify rclonex-docs.service
+
+    assert_status 0
+    assert_mock_log "notify-send --app-name=rclonex rclonex:\\ sync\\ of\\ docs\\ failed See:\\ journalctl\\ --user\\ -u\\ rclonex-docs.service"
+}
+
+test_notify_without_notify_send_logs_and_succeeds() {
+    mock_missing notify-send
+
+    rclonex_run schedule notify rclonex-docs.service
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[WARN] rclonex: sync of docs failed. See: journalctl --user -u rclonex-docs.service"
+
+    mock_reply notify-send 1
+    rclonex_run schedule notify rclonex-docs.service
+    assert_status 0
+}
+
 main() {
     harness_main
 }
