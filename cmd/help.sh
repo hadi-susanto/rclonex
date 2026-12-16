@@ -73,6 +73,7 @@ Commands:
   mount <pair>        Mount a mount pair (in the background by default)
   unmount <pair>      Unmount a pair
   service <action>    Run a mount pair as a systemd user service
+  schedule <action>   Run a sync pair on a timer (systemd user timer)
   check [<pair>]      Check rclone, remotes, and pair files (read-only)
   help [<command>]    Show this overview or the help of one command
 
@@ -315,6 +316,62 @@ Examples:
 EOF
 }
 
+__help_schedule() {
+    cat <<'EOF'
+Usage: rclonex schedule enable <pair> [--schedule SPEC] [--on-ac-power]
+                               [--random-delay D] [-y]
+       rclonex schedule disable|restart <pair>
+       rclonex schedule status [<pair>] [--porcelain]
+
+Runs a sync pair on a timer: the systemd user units rclonex-<pair>.timer and
+rclonex-<pair>.service run 'rclonex sync <pair> -y'. The pair file is the
+only source of settings (SCHEDULE, SCHEDULE_AC_POWER, SCHEDULE_RANDOM_DELAY).
+
+Actions:
+  enable     Write the given options to the pair file, show the plan and ask
+             (unless -y), then write the units and start the timer. Asks for
+             SCHEDULE on a terminal when it is not set. Every scheduled run
+             syncs without asking, so push, pull, and move delete files.
+  disable    Stop the timer and delete the units. A running sync finishes.
+             The SCHEDULE keys stay in the pair file.
+  restart    Rebuild the units from the pair file and restart the timer, for
+             example after 'rclonex edit'. A running sync is not stopped.
+  status     Table of schedules: pair, enabled, next run, last run, result,
+             schedule, pair file (ok, orphan, invalid), managed by rclonex.
+
+SCHEDULE:
+  15m, 1h, 1d   Every 15 minutes, hour, or day. Minutes must divide 60
+                (1 2 3 4 5 6 10 12 15 20 30), hours 24 (1 2 3 4 6 8 12).
+  02:30         A systemd calendar expression, here every day at 02:30.
+                Others: 'Mon..Fri 09:00', '*-*-01 03:00', '08,12,18:00'.
+                Preview one with: systemd-analyze calendar --iterations=5 '...'
+
+Options:
+  --schedule SPEC     With enable: set SCHEDULE first
+  --on-ac-power       With enable: SCHEDULE_AC_POWER=true (skip runs on battery)
+  --random-delay D    With enable: SCHEDULE_RANDOM_DELAY (30s, 5m, 1h)
+  -y, --yes           With enable: skip the confirmation
+  --porcelain         With status: tab-separated rows, no header or colors
+
+A run is skipped, without a failure notice, while the remote is unreachable
+or another sync of the pair is running. A failed run shows a desktop
+notification (notify-send) and is logged in 'journalctl --user -u
+rclonex-<pair>'. A missed run happens once at the next login. The first run
+of a bisync pair needs 'rclonex sync <pair> --resync'. See docs/schedule.md.
+
+Used by the units:
+  ready <pair>    Exit 1 to skip this run (remote unreachable, pair locked)
+  notify <unit>   Show the failure notice of a schedule unit
+
+Examples:
+  rclonex schedule enable docs --schedule 15m
+  rclonex schedule enable notes --schedule "Mon..Fri 09:00" --on-ac-power -y
+  rclonex schedule status
+  rclonex schedule restart docs
+  rclonex schedule disable docs
+EOF
+}
+
 __help_check() {
     cat <<'EOF'
 Usage: rclonex check [<pair>] [--offline]
@@ -426,6 +483,10 @@ main() {
 
         service)
             __help_service
+            ;;
+
+        schedule)
+            __help_schedule
             ;;
 
         unmount)
