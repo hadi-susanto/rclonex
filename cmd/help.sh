@@ -417,11 +417,14 @@ Usage: rclonex edit <pair> [--set KEY=VALUE]... [--unset KEY]...
 Without options, asks for every key with its current value filled in: Enter
 keeps it, editing changes it, and clearing the line unsets it (it then falls
 back to rclonex.conf or the built-in default). Mount settings are asked only
-for mount pairs; choosing a sync mode removes them. It shows the changes and
-asks before saving. Comments in the file are kept.
+for mount pairs; choosing a sync mode removes them. Schedule settings are
+asked only for sync pairs; choosing no sync mode removes them. It shows the
+changes and asks before saving. Comments in the file are kept.
 
 The file is replaced only when the result is valid. After saving, a running
-service keeps the old settings until 'rclonex service restart <pair>'.
+service keeps the old settings until 'rclonex service restart <pair>', and
+a changed schedule needs 'rclonex schedule restart <pair>'. While a pair has
+a schedule, SYNC_MODE and SCHEDULE cannot be removed.
 
 To edit by hand, open ~/.config/rclonex/pairs.d/<pair>.conf (or
 rclonex.conf) in any editor, then run 'rclonex check <pair>'.

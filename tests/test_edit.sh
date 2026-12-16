@@ -116,7 +116,7 @@ test_interactive_default_cache_mode_unsets_it() {
 test_interactive_sync_mode_drops_mount_settings() {
     __put_docs $'REMOTE=od:\nLOCAL=/data/docs\nMOUNT_CACHE_MODE=full\nMOUNT_VOL_NAME=Drive\n'
 
-    __ask $'\n\n2\n\ny\n' docs
+    __ask $'\n\n2\n\n\n\n\ny\n' docs
 
     assert_status 0
     assert_not_contains "$RUN_STDOUT" "Volume name"
@@ -255,7 +255,7 @@ test_sync_mode_change_without_rclone_args_does_not_warn() {
 test_interactive_lists_rclone_args_and_keeps_them() {
     __put_docs $'REMOTE=od:\nLOCAL=/data/docs\nRCLONE_ARG="--backup-dir=od:Old x"\nRCLONE_ARG=-v\n'
 
-    __ask $'\n\n2\n\ny\n' docs
+    __ask $'\n\n2\n\n\n\n\ny\n' docs
 
     assert_status 0
     assert_contains "$RUN_STDOUT" "[docs] extra rclone flags (RCLONE_ARG, edited by hand in ~/.config/rclonex/pairs.d/docs.conf):"
@@ -435,8 +435,9 @@ test_global_save_lists_active_services() {
 test_interactive_offers_copy_and_move_modes() {
     __put_pair
 
-    # Keep REMOTE and LOCAL; mode 8 (move-pull); keep the filter; save.
-    __ask $'\n\n8\n\ny\n' docs
+    # Keep REMOTE and LOCAL; mode 8 (move-pull); keep the filter and the
+    # three schedule keys; save.
+    __ask $'\n\n8\n\n\n\n\ny\n' docs
 
     assert_status 0
     assert_contains "$RUN_STDOUT" "5) copy-push"
@@ -454,6 +455,114 @@ test_set_copy_or_move_sync_mode() {
     assert_status 2
     assert_contains "$RUN_STDERR" "SYNC_MODE must be one of:"
     assert_contains "$(cat "$(__pair_file)")" 'SYNC_MODE="copy-push"'
+}
+
+# --- schedules (D80) ---------------------------------------------------------
+
+__add_schedule() {
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.service"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.timer"
+}
+
+test_set_schedule_keys_are_checked() {
+    __put_docs $'REMOTE=od:\nLOCAL=/data/docs\nSYNC_MODE=push\n'
+
+    rclonex_run edit docs --set SCHEDULE=45m
+    assert_status 2
+    assert_contains "$RUN_STDERR" "45m does not divide an hour or a day evenly"
+
+    rclonex_run edit docs --set SCHEDULE_AC_POWER=yes
+    assert_status 2
+
+    rclonex_run edit docs --set SCHEDULE=15m --set SCHEDULE_AC_POWER=true
+    assert_status 0
+    assert_contains "$(cat "$(__pair_file)")" 'SCHEDULE="15m"'
+    assert_not_contains "$RUN_STDERR" "schedule restart"
+}
+
+test_set_schedule_keys_on_a_mount_pair_is_usage_error() {
+    __put_pair
+
+    rclonex_run edit docs --set SCHEDULE=15m
+
+    assert_status 2
+    assert_contains "$RUN_STDERR" "SCHEDULE only applies to sync pairs"
+}
+
+test_with_a_schedule_removing_sync_mode_or_schedule_is_refused() {
+    __put_docs $'REMOTE=od:\nLOCAL=/data/docs\nSYNC_MODE=push\nSCHEDULE=15m\n'
+    __add_schedule
+
+    rclonex_run edit docs --unset SYNC_MODE
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[docs] has a schedule; run 'rclonex schedule disable docs' before removing SYNC_MODE"
+
+    rclonex_run edit docs --unset SCHEDULE
+    assert_status 1
+    assert_contains "$RUN_STDERR" "before removing SCHEDULE"
+
+    assert_contains "$(cat "$(__pair_file)")" "SCHEDULE=15m"
+    __assert_no_temp_files
+}
+
+test_with_a_schedule_changes_warn() {
+    __put_docs $'REMOTE=od:\nLOCAL=/data/docs\nSYNC_MODE=copy-push\nSCHEDULE=15m\n'
+    __add_schedule
+    mock_reply systemctl.is-active 0 $'active\n'
+
+    rclonex_run edit docs --set SCHEDULE=1h
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[docs] run 'rclonex schedule restart docs' to apply the new schedule"
+    assert_not_contains "$RUN_STDERR" "service restart"
+
+    rclonex_run edit docs --set SYNC_MODE=push
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[docs] its schedule now runs push, which deletes extra files on the destination, without asking"
+    assert_not_contains "$RUN_STDERR" "schedule restart"
+}
+
+test_adding_sync_mode_is_allowed_with_a_schedule_unit_kind() {
+    __put_pair
+    __add_schedule
+
+    rclonex_run edit docs --set SYNC_MODE=push --set SCHEDULE=1d
+
+    assert_status 0
+}
+
+test_interactive_schedule_keys_are_asked_for_sync_pairs() {
+    __put_docs $'REMOTE=od:\nLOCAL=/data/docs\nSYNC_MODE=push\n'
+
+    # keep REMOTE, LOCAL, mode, filter; schedule 30m, AC power true, no delay
+    __ask $'\n\n\n\n30m\ntrue\n\ny\n' docs
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "SCHEDULE: (unset) -> 30m"
+    assert_contains "$(cat "$(__pair_file)")" $'SCHEDULE="30m"\nSCHEDULE_AC_POWER="true"'
+}
+
+test_interactive_mount_pair_drops_schedule_keys() {
+    __put_docs $'REMOTE=od:\nLOCAL=/data/docs\nSYNC_MODE=push\nSCHEDULE=15m\n'
+
+    # keep REMOTE, LOCAL; mode none; keep filter and the mount keys; save
+    __ask $'\n\n1\n\n\n\n\n\n\ny\n' docs
+
+    assert_status 0
+    assert_not_contains "$RUN_STDOUT" "Schedule, e.g."
+    assert_not_contains "$(cat "$(__pair_file)")" "SCHEDULE"
+}
+
+test_interactive_removing_sync_mode_with_a_schedule_is_asked_again() {
+    __put_docs $'REMOTE=od:\nLOCAL=/data/docs\nSYNC_MODE=push\nSCHEDULE=15m\n'
+    __add_schedule
+
+    # mode none (refused), then keep push; keep the rest
+    __ask $'\n\n1\n2\n\n\n\n\n' docs
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "before removing SYNC_MODE"
+    assert_contains "$RUN_STDOUT" "No changes"
 }
 
 main() {
