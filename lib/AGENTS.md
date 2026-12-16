@@ -105,15 +105,15 @@ source "$RCLONEX_LIB/log.sh"
 Dependency order is fixed. A library may only source libraries to its left:
 
 ```text
-color.sh  →  log.sh  →  prompt.sh | rclone.sh | pairs.sh | systemd.sh | fuse.sh | lock.sh
+color.sh  →  log.sh  →  prompt.sh | rclone.sh | pairs.sh | systemd.sh | fuse.sh | lock.sh | schedule.sh
 ```
 
 - `color.sh` has no dependencies.
 - `table.sh` depends only on `color.sh` (it sits beside `log.sh`).
 - `log.sh` depends only on `color.sh`.
-- `prompt.sh`, `rclone.sh`, `pairs.sh`, `systemd.sh`, `fuse.sh`, and
-  `lock.sh` may use `log.sh` and `color.sh`, but not each other. If one
-  needs another's result, the command passes it in as a parameter.
+- `prompt.sh`, `rclone.sh`, `pairs.sh`, `systemd.sh`, `fuse.sh`, `lock.sh`,
+  and `schedule.sh` may use `log.sh` and `color.sh`, but not each other. If
+  one needs another's result, the command passes it in as a parameter.
 - Only command scripts source `prompt.sh`. No other library may source it.
 
 Avoid unnecessary dependencies and circular imports. `install.sh` is
@@ -134,6 +134,7 @@ Each library has one responsibility:
 | `fuse.sh` | Finding `fusermount3`/`fusermount`, mount state (`mountpoint`, plus the mount table for stale mounts), unmounting and clearing stale mounts | rclone calls, pair parsing, systemd |
 | `systemd.sh` | Unit paths and names, unit file writing and escaping, the ownership marker, enable/disable/state queries, daemon-reload, linger state | Pair parsing, rclone calls |
 | `lock.sh` | The lock directory and per-name exclusive locks (`flock -n` on an open descriptor) | Deciding what to lock, pair parsing, rclone calls |
+| `schedule.sh` | `SCHEDULE` values: interval shorthands, calendar expressions through `systemd-analyze calendar`, next runs | Unit files, pair parsing, rclone calls |
 
 When a library starts serving unrelated purposes, split it, and update this
 table and the dependency order.
