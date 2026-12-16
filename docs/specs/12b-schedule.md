@@ -35,7 +35,7 @@ whose per-pair lock (D68) keeps a scheduled run and a manual one apart.
 | File | Change |
 |---|---|
 | `lib/schedule.sh` | New: `schedule_valid`, `schedule_to_calendar`, `schedule_next_runs`, value checks for the optional keys (D71, D72) |
-| `lib/pairs.sh` | `SCHEDULE`, `SCHEDULE_AC_POWER`, `SCHEDULE_RANDOM_DELAY` in `PAIR_KEYS`; new `PAIR_SCHEDULE_KEYS`; parser accepts any non-empty value (D71); refused in `rclonex.conf`; `pair_key_prompt` texts |
+| `lib/pairs.sh` | `SCHEDULE`, `SCHEDULE_AC_POWER`, `SCHEDULE_RANDOM_DELAY` in `PAIR_KEYS`; new `PAIR_SCHEDULE_KEYS`; parser accepts any non-empty value (D71); `SCHEDULE` refused in `rclonex.conf`, the other two allowed (D84); `pair_key_prompt` texts |
 | `lib/systemd.sh` | Timer and schedule-service units, the `# Kind:` marker, `unit_kind`, kind filter in `unit_list_files`, templates skipped, notify template, timer state, `unit_warn_manager_env` moved from `cmd/service/enable.sh` (D70, D82) |
 | `cmd/schedule.sh` | New router: `enable`, `disable`, `status`, `restart`, plus the unit-only `ready` and `notify` (D69) |
 | `cmd/schedule/enable.sh`, `disable.sh`, `status.sh`, `restart.sh`, `ready.sh`, `notify.sh` | New sub-commands |
@@ -289,13 +289,17 @@ ExecStart=/home/u/apps/rclonex/rclonex schedule notify %i
 |---|---|---|
 | `SCHEDULE` | interval or calendar expression | When `schedule enable` runs the pair. No default. |
 | `SCHEDULE_AC_POWER` | `true` or `false` (default `false`) | Skip runs while on battery (`ConditionACPower=true`) |
-| `SCHEDULE_RANDOM_DELAY` | `<n>s`, `<n>m`, or `<n>h` | Random delay before each run (`RandomizedDelaySec=`) |
+| `SCHEDULE_RANDOM_DELAY` | `<n>s`, `<n>m`, `<n>h`, or `0` (none) | Random delay before each run (`RandomizedDelaySec=`) |
 
 - **Sync pairs only** (`PAIR_SCHEDULE_KEYS`). In a mount pair's file they
   are ignored with a `check` WARN, like `MOUNT_*` keys in a sync pair (D46).
   `add` and `edit` refuse them for a mount pair.
-- **Pair files only:** `rclonex.conf` refuses them ("only allowed in pair
-  files").
+- **Defaults (D84):** `rclonex.conf` may set `SCHEDULE_AC_POWER` and
+  `SCHEDULE_RANDOM_DELAY` (`PAIR_GLOBAL_KEYS`); `SCHEDULE` is pair-only
+  ("not allowed here"). A pair opts out with `SCHEDULE_AC_POWER=false` or
+  `SCHEDULE_RANDOM_DELAY=0`. The units hold the merged values, so `edit
+  --global` lists every schedule to `schedule restart` after a `SCHEDULE*`
+  change, and `check` reports the units that differ.
 - **The pair file is the source of truth** (confirmed): the units are built
   from it on `enable` and `restart`, and `check` warns when they differ.
 - **Parsing does not run systemd** (D71): the parser only requires a
@@ -421,7 +425,8 @@ ExecStart=/home/u/apps/rclonex/rclonex schedule notify %i
 | D69 | `schedule enable\|disable\|status\|restart`, mirroring `service`, as sub-commands (D67); plus `ready` and `notify` for the units | Confirmed |
 | D70 | Units `rclonex-<pair>.service` + `rclonex-<pair>.timer`, a second `# Kind:` marker line on every unit (`mount`, `schedule`, `notify`; none means mount), a shared `rclonex-notify@.service` template; units with `@` are never pair units | Confirmed |
 | D71 | `SCHEDULE` is an interval (`<n>m` dividing 60, `<n>h` dividing 24, `1d`) or a calendar expression, normalized into `OnCalendar=`; checked by `lib/schedule.sh`, not by the parser | Confirmed |
-| D72 | `SCHEDULE_AC_POWER` (`true`/`false`) and `SCHEDULE_RANDOM_DELAY` (`<n>s\|m\|h`) are pair keys; pair files only; sync pairs only | Confirmed |
+| D72 | `SCHEDULE_AC_POWER` (`true`/`false`) and `SCHEDULE_RANDOM_DELAY` (`<n>s\|m\|h`) are pair keys; sync pairs only (pair files only until D84) | Confirmed |
+| D84 | `rclonex.conf` may set `SCHEDULE_AC_POWER` and `SCHEDULE_RANDOM_DELAY` as defaults; `SCHEDULE_RANDOM_DELAY=0` means none so a pair can opt out | Confirmed |
 | D73 | `schedule enable` always shows the plan and asks, for every sync mode, unless `-y`; exit 2 without a terminal | Confirmed |
 | D74 | `enable` options are written to the pair file first; a missing `SCHEDULE` is asked on a terminal, else exit 2; no default schedule | Confirmed |
 | D75 | `bisync` always warns at `enable` that the first run needs `--resync`; never refuses | Confirmed |

@@ -50,7 +50,7 @@ SYNC_MODE="bisync"
 | `MOUNT_CACHE_MAX_AGE` | no | Default `720h` (rclone duration syntax) |
 | `SCHEDULE` | no | Sync pairs: when `rclonex schedule enable` syncs it: `15m`, `1h`, `1d`, or a calendar expression such as `Mon..Fri 09:00`. See [Schedules](schedule.md#schedule-values). |
 | `SCHEDULE_AC_POWER` | no | Sync pairs: `true` skips scheduled runs on battery (default `false`) |
-| `SCHEDULE_RANDOM_DELAY` | no | Sync pairs: random delay before each scheduled run, such as `30s`, `5m`, or `1h` |
+| `SCHEDULE_RANDOM_DELAY` | no | Sync pairs: random delay before each scheduled run, such as `30s`, `5m`, or `1h`; `0` for none |
 | `RCLONE_ARG` | no | One extra rclone flag per line, may repeat; edited by hand. See [advanced features](advanced-features.md#extra-flags-on-every-run-rclone_arg). |
 
 ## Sync pairs and mount pairs
@@ -72,15 +72,23 @@ there, use a `LOCAL` such as `/media/OneDrive`.
 
 ## Defaults in `rclonex.conf`
 
-`rclonex.conf` uses the same format and accepts only `FILTER_FROM` and the
-`MOUNT_CACHE_*` keys (not `RCLONE_ARG` or the `SCHEDULE*` keys). A value in a pair file always wins over the default.
-Change it with `rclonex edit --global`.
+`rclonex.conf` uses the same format and accepts only `FILTER_FROM`,
+`SCHEDULE_AC_POWER`, `SCHEDULE_RANDOM_DELAY`, and the `MOUNT_CACHE_*` keys
+(not `RCLONE_ARG` or `SCHEDULE`). A value in a pair file always wins over
+the default. Change it with `rclonex edit --global`.
 
 ```ini
 # ~/.config/rclonex/rclonex.conf
 MOUNT_CACHE_MODE="full"
 MOUNT_CACHE_MAX_SIZE="5G"
+SCHEDULE_AC_POWER="true"
+SCHEDULE_RANDOM_DELAY="5m"
 ```
+
+A schedule's units hold its `SCHEDULE_*` values, so after you change one
+here, run `rclonex schedule restart <pair>` for each schedule (`edit
+--global` lists them). A pair opts out with its own `SCHEDULE_AC_POWER=false`
+or `SCHEDULE_RANDOM_DELAY=0`.
 
 ## Environment variables
 

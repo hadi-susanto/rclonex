@@ -149,7 +149,7 @@ ${XDG_CONFIG_HOME:-$HOME/.config}/rclonex/
   | `MOUNT_CACHE_MAX_AGE` | no | Default `720h` (rclone duration syntax) |
   | `SCHEDULE` | no | Sync pairs: `<n>m` (n divides 60), `<n>h` (n divides 24), `1d`, or a systemd calendar expression (D71) |
   | `SCHEDULE_AC_POWER` | no | `true` or `false` (default `false`) |
-  | `SCHEDULE_RANDOM_DELAY` | no | `^[1-9][0-9]*[smh]$` |
+  | `SCHEDULE_RANDOM_DELAY` | no | `^[1-9][0-9]*[smh]$`, or `0` for none |
 
 - **Pair kinds:** a pair with `SYNC_MODE` is a sync pair, one without it is a
   mount pair. `sync` refuses mount pairs and any `LOCAL` that is currently a
@@ -157,8 +157,9 @@ ${XDG_CONFIG_HOME:-$HOME/.config}/rclonex/
   offline copy and a mount of the same remote, use two pairs with different
   `LOCAL` directories. `MOUNT_*` keys only apply to mount pairs, `SCHEDULE*`
   keys only to sync pairs (`PAIR_SCHEDULE_KEYS`).
-- `rclonex.conf` accepts only the `MOUNT_CACHE_*` keys and `FILTER_FROM` as
-  defaults (`SCHEDULE*` keys there are errors). A pair's own value always wins. `MOUNT_*` keys left in a sync
+- `rclonex.conf` accepts only the `MOUNT_CACHE_*` keys, `FILTER_FROM`,
+  `SCHEDULE_AC_POWER`, and `SCHEDULE_RANDOM_DELAY` as defaults (`SCHEDULE`
+  there is an error, D84). A pair's own value always wins. `MOUNT_*` keys left in a sync
   pair's file are ignored, not errors (D46).
 - `RCLONE_ARG` (D57–D65) passes extra rclone flags, one argument per line,
   so nothing is ever split. It is the only key that may repeat, is allowed
@@ -228,7 +229,7 @@ never used on a live mount. `list` shows `stale`, `check` warns, `sync` and
 
 ## Schedules
 
-Spec: `docs/specs/12b-schedule.md` (D69–D83). User docs: `docs/schedule.md`.
+Spec: `docs/specs/12b-schedule.md` (D69–D84). User docs: `docs/schedule.md`.
 
 - Units: `rclonex-<pair>.timer` (`OnCalendar=`, `Persistent=true`, optional
   `RandomizedDelaySec=`, `WantedBy=timers.target`) and
@@ -256,8 +257,8 @@ Spec: `docs/specs/12b-schedule.md` (D69–D83). User docs: `docs/schedule.md`.
   warning (D79). `restart` rebuilds from the pair file; `disable` keeps the
   `SCHEDULE*` keys and keeps the units when stopping fails.
 - `edit` refuses to remove `SYNC_MODE` or `SCHEDULE` while a timer exists,
-  warns to `schedule restart` after a `SCHEDULE*` change and when a new mode
-  deletes files. `remove` refuses a pair with a schedule. `list` shows a
+  warns to `schedule restart` after a `SCHEDULE*` change (`--global` lists
+  every schedule) and when a new mode deletes files. `remove` refuses a pair with a schedule. `list` shows a
   sync pair's timer state and a `SCHEDULE` column (9th porcelain field).
 
 ## install.sh

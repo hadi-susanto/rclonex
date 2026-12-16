@@ -138,7 +138,7 @@ that introduces them. Confirmed ones are marked.
 | D69 | **Confirmed.** `schedule enable\|disable\|status\|restart` mirrors `service` as sub-commands (D67), plus the unit-only `ready` (`ExecCondition=`) and `notify` (failure notice). | 12b |
 | D70 | **Confirmed.** A schedule is `rclonex-<pair>.service` (oneshot, `sync <pair> -y`) plus `rclonex-<pair>.timer`. Every unit rclonex writes has a second marker line `# Kind: mount\|schedule\|notify` (none means mount). A shared `rclonex-notify@.service` template sends failure notices; unit names with `@` are never pairs. | 12b |
 | D71 | **Confirmed.** `SCHEDULE` is `<n>m` (n divides 60), `<n>h` (n divides 24), `1d`, or a calendar expression, normalized by `systemd-analyze calendar` into `OnCalendar=`. Only `lib/schedule.sh` runs `systemd-analyze`; the parser accepts any non-empty value. | 12b |
-| D72 | **Confirmed.** `SCHEDULE_AC_POWER` (`true`/`false`) and `SCHEDULE_RANDOM_DELAY` (`<n>s\|m\|h`) are sync-pair keys, pair files only. | 12b |
+| D72 | **Confirmed.** `SCHEDULE_AC_POWER` (`true`/`false`) and `SCHEDULE_RANDOM_DELAY` (`<n>s\|m\|h`) are sync-pair keys (pair files only until D84). | 12b |
 | D73 | **Confirmed.** `schedule enable` shows the plan and asks for every sync mode unless `-y`; exit 2 without a terminal. | 12b |
 | D74 | **Confirmed.** `enable` options are written to the pair file first; a missing `SCHEDULE` is asked on a terminal, else exit 2; no default. | 12b |
 | D75 | **Confirmed.** `enable` on a `bisync` pair always warns that the first run needs `--resync`; it never refuses. | 12b |
@@ -150,3 +150,4 @@ that introduces them. Confirmed ones are marked.
 | D81 | **Confirmed.** `list` shows the timer in `ENABLED`/`ACTIVE` for sync pairs and appends `SCHEDULE`. `check`, `remove`, `service`, `mount`, `unmount`, `edit`, and `install.sh --uninstall` know the unit kind (`unit_kind`, `unit_mount_active`); `enable` and `check` require systemd 243. | 12b |
 | D82 | **Confirmed.** `schedule status` columns: pair, enabled, next run, last run, result, schedule, pair file, managed; times as systemd prints them. | 12b |
 | D83 | **Confirmed.** `docs/schedule.md` is the user page, with an `OnCalendar` primer and a cron table. | 12b |
+| D84 | **Confirmed.** `rclonex.conf` may set `SCHEDULE_AC_POWER` and `SCHEDULE_RANDOM_DELAY` as defaults; `SCHEDULE_RANDOM_DELAY=0` means none, so a pair can opt out. `edit --global` lists the schedules to restart. | 12b |

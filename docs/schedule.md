@@ -103,7 +103,13 @@ example `*-*-* *:00/15:00` for `15m`).
   laptop is on battery. A skipped run is not a failure.
 - **`--random-delay 5m`** (`SCHEDULE_RANDOM_DELAY`) waits a random time of
   up to 5 minutes before each run, so several schedules don't all start at
-  once. Use `s`, `m`, or `h`.
+  once. Use `s`, `m`, or `h`; `0` means no delay.
+
+Both can be defaults for every pair in `rclonex.conf` (`rclonex edit
+--global`); a pair's own value wins, so `SCHEDULE_AC_POWER=false` or
+`SCHEDULE_RANDOM_DELAY=0` in a pair file opts out. After changing a
+default, run `schedule restart` for each schedule. `SCHEDULE` itself is
+pair-only. See [configuration](configuration.md#defaults-in-rclonexconf).
 
 ## How a run behaves
 
