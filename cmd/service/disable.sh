@@ -88,6 +88,12 @@ __disable() {
         return 1
     fi
 
+    if [[ "$(unit_kind "$file")" != "mount" ]]; then
+        log_error "[$pair] has a schedule, not a service; run 'rclonex schedule disable $pair'"
+
+        return 1
+    fi
+
     # Keep the unit when stopping fails, so a running mount keeps it (D16).
     if ! unit_disable_now "$pair"; then
         log_error "[$pair] systemctl --user disable --now $(unit_name "$pair") failed; the unit is kept"

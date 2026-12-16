@@ -79,6 +79,12 @@ __restart() {
         return 1
     fi
 
+    if [[ "$(unit_kind "$file")" != "mount" ]]; then
+        log_error "[$pair] has a schedule, not a service; run 'rclonex schedule restart $pair'"
+
+        return 1
+    fi
+
     if ! unit_restart "$pair"; then
         log_error "[$pair] systemctl --user restart $(unit_name "$pair") failed"
         unit_journal_hint "$pair"

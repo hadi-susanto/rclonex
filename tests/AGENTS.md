@@ -79,8 +79,10 @@ Every test gets a fresh sandbox (`$SANDBOX`), created before it starts:
   terminal and in CI (with `TERM` unset or `dumb` it cuts the start of a
   prompt wider than the line).
 - `$SANDBOX/bin` first on `PATH`, linking `tests/mocks/mock` as `rclone`,
-  `systemctl`, `fusermount3`, `fusermount`, `loginctl`, and `mountpoint`.
-  `mountpoint` answers 1 (not mounted) unless a test changes it.
+  `systemctl`, `fusermount3`, `fusermount`, `loginctl`, `mountpoint`,
+  `systemd-analyze`, and `notify-send`. `mountpoint` answers 1 (not
+  mounted) unless a test changes it. `systemd-analyze` prints nothing by
+  default, so a calendar expression is accepted as written.
 - `RCLONEX_MOUNTINFO_FILE=$SANDBOX/mountinfo`, an empty mount table, so a
   real stale mount never leaks in. `mock_stale_mount <dir>` adds a line that
   makes `dir` look stale (listed, while `mountpoint` fails).

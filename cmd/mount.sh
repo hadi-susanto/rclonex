@@ -169,7 +169,7 @@ main() {
     __check_tools "$pair" "${config[REMOTE]}" || return 1
 
     # The unit's own ExecStart runs this while the unit is activating (D11).
-    if unit_is_active "$pair" && ! unit_is_self "$pair"; then
+    if unit_mount_active "$pair" && ! unit_is_self "$pair"; then
         log_error "[$pair] mounted by its service; use 'rclonex service restart|disable $pair'"
 
         return 1

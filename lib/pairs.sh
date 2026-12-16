@@ -17,6 +17,9 @@ declare -gra PAIR_KEYS=(
     LOCAL
     SYNC_MODE
     FILTER_FROM
+    SCHEDULE
+    SCHEDULE_AC_POWER
+    SCHEDULE_RANDOM_DELAY
     MOUNT_VOL_NAME
     MOUNT_CACHE_MODE
     MOUNT_CACHE_DIR
@@ -28,6 +31,8 @@ declare -gra PAIR_KEYS=(
 # shellcheck disable=SC2034 # passed by name to __pair_parse_file
 declare -gra PAIR_GLOBAL_KEYS=(
     FILTER_FROM
+    SCHEDULE_AC_POWER
+    SCHEDULE_RANDOM_DELAY
     MOUNT_CACHE_MODE
     MOUNT_CACHE_DIR
     MOUNT_CACHE_MAX_SIZE
@@ -42,6 +47,16 @@ declare -gra PAIR_MOUNT_KEYS=(
     MOUNT_CACHE_DIR
     MOUNT_CACHE_MAX_SIZE
     MOUNT_CACHE_MAX_AGE
+)
+
+# Pair keys that only apply to sync pairs: when `rclonex schedule` runs the
+# pair (D71, D72). A mount pair ignores them; rclonex.conf may set
+# SCHEDULE_AC_POWER and SCHEDULE_RANDOM_DELAY as defaults, never SCHEDULE.
+# shellcheck disable=SC2034 # used by add, edit, check, and schedule
+declare -gra PAIR_SCHEDULE_KEYS=(
+    SCHEDULE
+    SCHEDULE_AC_POWER
+    SCHEDULE_RANDOM_DELAY
 )
 
 # The only key that may repeat: each line is one extra rclone argument,
@@ -232,6 +247,12 @@ pair_global_template() {
 # built-in defaults.
 #
 #FILTER_FROM="/path/to/filter-rules.txt"
+#
+# Scheduled syncs (rclonex schedule); after a change, run
+# 'rclonex schedule restart <pair>' for each schedule.
+#SCHEDULE_AC_POWER="false"
+#SCHEDULE_RANDOM_DELAY="5m"
+#
 #MOUNT_CACHE_MODE="writes"
 #MOUNT_CACHE_DIR="~/.cache/rclone"
 #MOUNT_CACHE_MAX_SIZE="1G"
@@ -585,6 +606,24 @@ pair_key_prompt() {
             label="Filter file (--filter-from)"
             ;;
 
+        SCHEDULE)
+            label="Schedule, e.g. 15m, 1h, 1d, 02:30, Mon..Fri 09:00"
+            ;;
+
+        SCHEDULE_AC_POWER)
+            if [[ -z "$fallback" ]]; then
+                printf '%s\n' "Only on AC power (true or false; empty = false)"
+
+                return 0
+            fi
+
+            label="Only on AC power (true or false)"
+            ;;
+
+        SCHEDULE_RANDOM_DELAY)
+            label="Random delay before each run, e.g. 30s, 5m, 1h, 0 = none"
+            ;;
+
         MOUNT_VOL_NAME)
             label="Volume name"
             ;;
@@ -678,6 +717,23 @@ pair_validate_value() {
         FILTER_FROM | MOUNT_CACHE_DIR)
             if [[ "$value" != /* ]]; then
                 reason="must be an absolute path"
+            fi
+            ;;
+
+        SCHEDULE)
+            # Checked by schedule_valid (lib/schedule.sh), which runs
+            # systemd-analyze; parsing never does (D71).
+            ;;
+
+        SCHEDULE_AC_POWER)
+            if [[ "$value" != "true" && "$value" != "false" ]]; then
+                reason="must be true or false"
+            fi
+            ;;
+
+        SCHEDULE_RANDOM_DELAY)
+            if [[ ! "$value" =~ ^(0|[1-9][0-9]*[smh])$ ]]; then
+                reason="must be a delay such as 30s, 5m, or 1h, or 0 for none"
             fi
             ;;
 
@@ -1042,6 +1098,53 @@ pair_write() {
 }
 
 ##
+# pair_update <pair> <changes_name>
+#
+# Applies key changes to a pair file in place: they are written to a temp
+# copy (pair_apply_changes keeps comments and order), which replaces the
+# file only when it loads as a valid pair.
+#
+# Parameters:
+#   pair            Pair ID.
+#   changes_name    Name of the associative array of KEY -> new value; an
+#                   empty value removes the key.
+#
+# Returns:
+#   1 when the copy cannot be written or is invalid, or the file cannot be
+#   replaced (logged); the pair file is then unchanged.
+#
+# shellcheck disable=SC2034 # update_config is filled by pair_load_file
+pair_update() {
+    local pair="$1"
+    local changes_name="$2"
+    local -A update_config=()
+    local update_file
+    local update_tmp
+
+    update_file="$(pair_file "$pair")" || return 1
+
+    if ! update_tmp="$(mktemp "${update_file%/*}/.${update_file##*/}.update.XXXXXX")"; then
+        log_error "Cannot create a temporary file next to $update_file"
+
+        return 1
+    fi
+
+    if ! pair_apply_changes "$update_file" "$update_tmp" "$changes_name" PAIR_KEYS \
+        || ! pair_load_file "$update_tmp" "$pair" update_config; then
+        rm -f -- "$update_tmp"
+
+        return 1
+    fi
+
+    if ! mv -f -- "$update_tmp" "$update_file"; then
+        rm -f -- "$update_tmp"
+        log_error "Cannot replace $update_file"
+
+        return 1
+    fi
+}
+
+##
 # pair_apply_changes <src> <dest> <changes_name> <keys_name>
 #
 # Writes src to dest with changes applied, line by line: a KEY= line whose
@@ -1174,7 +1277,8 @@ __pair_trim_slashes() {
 # values_name with the unquoted values of the keys listed in the indexed
 # array allowed_name. With args_name, RCLONE_ARG lines may repeat and are
 # appended to that indexed array in file order; without it they are errors
-# (rclonex.conf, D59). Logs every problem as file:line before returning 1.
+# (rclonex.conf, D59). Any other key is "not allowed here" with the list of
+# allowed keys. Logs every problem as file:line before returning 1.
 # shellcheck disable=SC2034 # parse_values_ref and parse_args_ref write to the caller's arrays
 __pair_parse_file() {
     local file="$1"
@@ -1193,6 +1297,7 @@ __pair_parse_file() {
     local parse_failed=0
     local parse_where
     local parse_allowed_key
+    local parse_allowed_list
     local line_pattern='^([A-Z][A-Z0-9_]*)=(.*)$'
     local double_pattern='^"([^"]*)"$'
     local single_pattern="^'([^']*)'$"
@@ -1202,6 +1307,13 @@ __pair_parse_file() {
     for parse_allowed_key in "${parse_allowed_ref[@]}"; do
         parse_allowed[$parse_allowed_key]=1
     done
+
+    parse_allowed_list="${parse_allowed_ref[*]}"
+
+    if [[ -n "$args_name" ]]; then
+        parse_allowed[$PAIR_ARG_KEY]=1
+        parse_allowed_list+=" $PAIR_ARG_KEY"
+    fi
 
     if [[ ! -r "$file" ]]; then
         log_error "$file: cannot read file"
@@ -1233,14 +1345,8 @@ __pair_parse_file() {
         parse_raw="${BASH_REMATCH[2]}"
         parse_raw="${parse_raw%"${parse_raw##*[![:space:]]}"}"
 
-        if [[ "$parse_key" == "$PAIR_ARG_KEY" && -z "$args_name" ]]; then
-            log_error "$parse_where: $PAIR_ARG_KEY is only allowed in pair files"
-            parse_failed=1
-            continue
-        fi
-
-        if [[ "$parse_key" != "$PAIR_ARG_KEY" && -z "${parse_allowed[$parse_key]:-}" ]]; then
-            log_error "$parse_where: unknown key $parse_key"
+        if [[ -z "${parse_allowed[$parse_key]:-}" ]]; then
+            log_error "$parse_where: $parse_key is not allowed here (allowed: $parse_allowed_list)"
             parse_failed=1
             continue
         fi

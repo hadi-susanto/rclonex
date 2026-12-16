@@ -1,7 +1,8 @@
 # Services
 
 A service mounts a mount pair permanently: systemd starts it when you log in
-and restarts it when it fails.
+and restarts it when it fails. To sync a sync pair on a timer instead, see
+[Schedules](schedule.md).
 
 ```bash
 rclonex service enable photos
@@ -18,7 +19,7 @@ so the pair file stays the only source of settings. The unit is
 `Type=notify` and restarts on failure every 10 seconds, which also covers a
 login before the network is up.
 
-`service status` without a pair lists every rclonex unit; `--porcelain`
+`service status` without a pair lists every rclonex service; `--porcelain`
 prints them as tab-separated rows. `service disable` stops the service and
 removes its unit; it keeps the unit when stopping fails, for example while
 files are open in the mount.
@@ -39,7 +40,9 @@ files are open in the mount.
   [advanced features](advanced-features.md#extra-flags-on-every-run-rclone_arg).
 - **Logs:** `journalctl --user -u rclonex-<pair>`.
 - **Ownership:** rclonex only changes unit files whose first line is
-  `# Managed by rclonex`.
+  `# Managed by rclonex`. The second line names the kind (`# Kind: mount`
+  for a service, `schedule` or `notify` for schedules); a unit without it
+  is a service.
 - **Moving the clone** breaks the units. Run `rclonex service enable <pair>`
   again from the new location; `check` reports units whose command is
   missing.

@@ -331,6 +331,76 @@ test_interactive_offers_copy_and_move_modes() {
     assert_contains "$(cat "$(__pair_file docs)")" 'SYNC_MODE="move-pull"'
 }
 
+test_schedule_flags_are_written_for_a_sync_pair() {
+    rclonex_run add docs -r od: -l /data/docs -s copy-push --schedule 15m --on-ac-power --random-delay 2m
+
+    assert_status 0
+    assert_contains "$(cat "$(__pair_file docs)")" $'SCHEDULE="15m"\nSCHEDULE_AC_POWER="true"\nSCHEDULE_RANDOM_DELAY="2m"'
+    assert_contains "$RUN_STDERR" "Enable it with 'rclonex schedule enable docs'"
+    assert_no_mock_calls systemctl
+}
+
+test_schedule_flags_need_a_sync_mode_and_valid_values() {
+    rclonex_run add docs -r od: -l /data/docs --schedule 15m
+    assert_status 2
+    assert_contains "$RUN_STDERR" "Schedule settings only apply to sync pairs"
+
+    rclonex_run add docs -r od: -l /data/docs -s none --on-ac-power
+    assert_status 2
+
+    rclonex_run add docs -r od: -l /data/docs -s push --schedule 45m
+    assert_status 2
+    assert_contains "$RUN_STDERR" "45m does not divide an hour or a day evenly"
+
+    rclonex_run add docs -r od: -l /data/docs -s push --random-delay 5min
+    assert_status 2
+
+    assert_no_file "$(__pair_file docs)"
+}
+
+test_interactive_schedule_settings_are_asked_on_yes() {
+    # sync mode 2 (push), yes, bad then good schedule, AC power yes, delay
+    run_tty $'2\ny\n45m\n1h\ny\n30s\n' "$RCLONEX_REPO_DIR/rclonex" add docs -r od: -l /data/docs
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "Run it on a schedule?"
+    assert_contains "$(cat "$(__pair_file docs)")" $'SCHEDULE="1h"\nSCHEDULE_AC_POWER="true"\nSCHEDULE_RANDOM_DELAY="30s"'
+}
+
+test_interactive_schedule_settings_follow_rclonex_conf_defaults() {
+    mkdir -p "$RCLONEX_CONFIG_DIR"
+    printf 'SCHEDULE_AC_POWER=true\nSCHEDULE_RANDOM_DELAY=5m\n' > "$RCLONEX_CONFIG_DIR/rclonex.conf"
+
+    # push, yes, schedule, AC power default (yes), delay default
+    run_tty $'2\ny\n1h\n\n\n' "$RCLONEX_REPO_DIR/rclonex" add docs -r od: -l /data/docs
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "Only run on AC power? [Y/n]"
+    assert_contains "$RUN_STDOUT" "(empty = 5m, rclonex.conf)"
+    assert_not_contains "$(cat "$(__pair_file docs)")" "SCHEDULE_AC_POWER"
+    assert_not_contains "$(cat "$(__pair_file docs)")" "SCHEDULE_RANDOM_DELAY"
+
+    # AC power no opts out
+    run_tty $'2\ny\n1h\nn\n\n' "$RCLONEX_REPO_DIR/rclonex" add notes -r od: -l /data/notes
+
+    assert_status 0
+    assert_contains "$(cat "$(__pair_file notes)")" 'SCHEDULE_AC_POWER="false"'
+}
+
+test_interactive_schedule_is_not_asked_with_flags_or_for_mount_pairs() {
+    # "none" is not offered, so 1 is push
+    run_tty $'1\n' "$RCLONEX_REPO_DIR/rclonex" add docs -r od: -l /data/docs --schedule 1d
+
+    assert_status 0
+    assert_not_contains "$RUN_STDOUT" "Run it on a schedule?"
+    assert_contains "$(cat "$(__pair_file docs)")" 'SYNC_MODE="push"' 
+
+    run_tty $'1\nn\n' "$RCLONEX_REPO_DIR/rclonex" add od -r od: -l /media/od
+
+    assert_status 0
+    assert_not_contains "$RUN_STDOUT" "Run it on a schedule?"
+}
+
 main() {
     harness_main
 }

@@ -46,6 +46,7 @@ test_write_new_unit_matches_template_and_reloads() {
 
     assert_eq 1 "$changed"
     assert_eq '# Managed by rclonex
+# Kind: mount
 [Unit]
 Description=rclonex mount: docs
 
@@ -186,6 +187,73 @@ test_list_files_and_pair_name() {
     assert_eq a "$(unit_pair_name "$(__unit a)")"
 }
 
+test_name_and_path_take_a_suffix() {
+    use_lib systemd
+
+    assert_eq "rclonex-docs.timer" "$(unit_name docs timer)"
+    assert_eq "$RCLONEX_UNIT_DIR/rclonex-docs.timer" "$(unit_path docs timer)"
+    assert_eq "docs" "$(unit_pair_name "$RCLONEX_UNIT_DIR/rclonex-docs.timer")"
+}
+
+test_kind_reads_the_second_line_and_defaults_to_mount() {
+    use_lib systemd
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$(__unit a)"
+    printf '# Managed by rclonex\n# Kind: notify\n' > "$(__unit b)"
+    printf '# Managed by rclonex\n# Kind: mount\n' > "$(__unit c)"
+    printf '# Managed by rclonex\n[Unit]\n' > "$(__unit d)"
+
+    assert_eq schedule "$(unit_kind "$(__unit a)")"
+    assert_eq notify "$(unit_kind "$(__unit b)")"
+    assert_eq mount "$(unit_kind "$(__unit c)")"
+    assert_eq mount "$(unit_kind "$(__unit d)")"
+    assert_eq mount "$(unit_kind "$(__unit missing)")"
+}
+
+test_list_files_filters_kinds_and_skips_templates() {
+    local -a files=()
+
+    use_lib systemd
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n# Kind: mount\n' > "$(__unit photos)"
+    printf '# Managed by rclonex\n' > "$(__unit old)"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$(__unit docs)"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.timer"
+    printf '# Managed by rclonex\n# Kind: notify\n' > "$RCLONEX_UNIT_DIR/rclonex-notify@.service"
+    # A timer without a kind line is not a schedule rclonex wrote.
+    printf '[Timer]\nOnCalendar=daily\n' > "$RCLONEX_UNIT_DIR/rclonex-mine.timer"
+
+    unit_list_files files
+    assert_eq "$(__unit docs) $(__unit old) $(__unit photos)" "${files[*]}"
+
+    unit_list_files files mount
+    assert_eq "$(__unit old) $(__unit photos)" "${files[*]}"
+
+    unit_list_files files schedule
+    assert_eq "$RCLONEX_UNIT_DIR/rclonex-docs.timer" "${files[*]}"
+}
+
+test_mount_active_needs_an_active_mount_unit() {
+    use_lib systemd
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    mock_reply systemctl.is-active 0 $'active\n'
+
+    run_cmd unit_mount_active docs
+    assert_status 1
+
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$(__unit docs)"
+    run_cmd unit_mount_active docs
+    assert_status 1
+
+    printf '# Managed by rclonex\n' > "$(__unit docs)"
+    run_cmd unit_mount_active docs
+    assert_status 0
+
+    mock_reply systemctl.is-active 3 $'inactive\n'
+    run_cmd unit_mount_active docs
+    assert_status 1
+}
+
 # shellcheck disable=SC2016,SC2034 # literal $; argv is read by name
 test_exec_path_undoes_escapes() {
     local -a argv=('/opt/50% $x dir/rclonex' mount --foreground docs)
@@ -235,6 +303,154 @@ test_linger() {
     mock_reply loginctl 0 $'no\n'
     run_cmd linger_enabled
     assert_status 1
+}
+
+test_write_schedule_writes_service_timer_and_template() {
+    local changed=""
+
+    use_lib systemd
+
+    unit_write_schedule docs "/opt/my rclonex/rclonex" "*-*-* *:00/15:00" "" "" changed
+
+    assert_eq 1 "$changed"
+    assert_eq '# Managed by rclonex
+# Kind: schedule
+[Unit]
+Description=rclonex sync: docs
+OnFailure=rclonex-notify@%n.service
+
+[Service]
+Type=oneshot
+ExecCondition="/opt/my rclonex/rclonex" schedule ready docs
+ExecStart="/opt/my rclonex/rclonex" sync docs -y
+SuccessExitStatus=130 143' "$(cat "$(__unit docs)")"
+    assert_eq '# Managed by rclonex
+# Kind: schedule
+[Unit]
+Description=rclonex schedule: docs
+
+[Timer]
+OnCalendar=*-*-* *:00/15:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target' "$(cat "$RCLONEX_UNIT_DIR/rclonex-docs.timer")"
+    assert_eq '# Managed by rclonex
+# Kind: notify
+[Unit]
+Description=rclonex failure notice: %i
+
+[Service]
+Type=oneshot
+ExecStart="/opt/my rclonex/rclonex" schedule notify %i' "$(cat "$RCLONEX_UNIT_DIR/rclonex-notify@.service")"
+    assert_mock_log "systemctl --user daemon-reload"
+}
+
+test_write_schedule_adds_ac_power_and_random_delay_only_when_set() {
+    use_lib systemd
+
+    unit_write_schedule docs /r/rclonex daily true 2m
+
+    assert_contains "$(cat "$(__unit docs)")" $'OnFailure=rclonex-notify@%n.service\nConditionACPower=true\n'
+    assert_contains "$(cat "$RCLONEX_UNIT_DIR/rclonex-docs.timer")" $'Persistent=true\nRandomizedDelaySec=2m\n'
+
+    unit_write_schedule docs /r/rclonex daily false ""
+
+    assert_not_contains "$(cat "$(__unit docs)")" "ConditionACPower"
+    assert_not_contains "$(cat "$RCLONEX_UNIT_DIR/rclonex-docs.timer")" "RandomizedDelaySec"
+
+    unit_write_schedule docs /r/rclonex daily false 2m
+    unit_write_schedule docs /r/rclonex daily false 0
+
+    assert_not_contains "$(cat "$RCLONEX_UNIT_DIR/rclonex-docs.timer")" "RandomizedDelaySec"
+}
+
+test_write_schedule_unchanged_writes_and_reloads_nothing() {
+    local changed=""
+
+    use_lib systemd
+    unit_write_schedule docs /r/rclonex daily "" ""
+    : > "$MOCK_LOG"
+
+    unit_write_schedule docs /r/rclonex daily "" "" changed
+
+    assert_eq 0 "$changed"
+    assert_no_mock_calls systemctl
+    unit_schedule_matches docs /r/rclonex daily "" ""
+    run_cmd unit_schedule_matches docs /r/rclonex hourly "" ""
+    assert_status 1
+}
+
+test_write_schedule_never_touches_an_unmanaged_timer() {
+    use_lib systemd
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '[Timer]\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.timer"
+
+    run_cmd unit_write_schedule docs /r/rclonex daily "" ""
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "rclonex-docs.timer exists and is not managed by rclonex"
+    assert_eq "[Timer]" "$(cat "$RCLONEX_UNIT_DIR/rclonex-docs.timer")"
+}
+
+test_remove_timer_and_notify_template() {
+    use_lib systemd
+    unit_write_schedule docs /r/rclonex daily "" ""
+
+    unit_remove docs timer
+    unit_remove_notify
+
+    assert_no_file "$RCLONEX_UNIT_DIR/rclonex-docs.timer"
+    assert_no_file "$RCLONEX_UNIT_DIR/rclonex-notify@.service"
+    assert_file "$(__unit docs)"
+}
+
+test_timer_commands_take_the_suffix() {
+    use_lib systemd
+
+    unit_enable_now docs timer
+    unit_restart docs timer
+    unit_disable_now docs timer
+
+    assert_mock_log \
+        "systemctl --user enable --now rclonex-docs.timer" \
+        "systemctl --user restart rclonex-docs.timer" \
+        "systemctl --user disable --now rclonex-docs.timer"
+}
+
+test_timer_info_reads_times_and_result() {
+    local -A info=()
+
+    use_lib systemd
+    mock_reply systemctl.show 0 $'NextElapseUSecRealtime=Wed 2026-12-16 10:15:00 WIB\nLastTriggerUSec=Wed 2026-12-16 10:00:01 WIB\nActiveState=inactive\nResult=exit-code\n'
+
+    unit_timer_info docs info
+
+    assert_eq "Wed 2026-12-16 10:15:00 WIB" "${info[NEXT]}"
+    assert_eq "Wed 2026-12-16 10:00:01 WIB" "${info[LAST]}"
+    assert_eq "exit-code" "${info[RESULT]}"
+
+    mock_reply systemctl.show 0 $'NextElapseUSecRealtime=\nLastTriggerUSec=\nActiveState=activating\nResult=success\n'
+    unit_timer_info docs info
+    assert_eq "- - running" "${info[NEXT]} ${info[LAST]} ${info[RESULT]}"
+
+    mock_reply systemctl.show 0 $'LastTriggerUSec=\nActiveState=inactive\nResult=success\n'
+    unit_timer_info docs info
+    assert_eq "-" "${info[RESULT]}" "never ran"
+}
+
+test_systemd_version() {
+    local version=""
+
+    use_lib systemd
+    mock_reply systemctl 0 $'systemd 239 (239-58.el8)\n+PAM +AUDIT\n'
+
+    unit_systemd_version version
+    assert_eq 239 "$version"
+
+    mock_reply systemctl 0 ""
+    unit_systemd_version version
+    assert_eq "" "$version"
 }
 
 main() {

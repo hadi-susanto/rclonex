@@ -95,7 +95,7 @@ main() {
     pair="${args[0]}"
     pair_load "$pair" config || return 1
 
-    if unit_is_active "$pair"; then
+    if unit_mount_active "$pair"; then
         log_error "[$pair] mounted by its service; use 'rclonex service disable|restart $pair'"
 
         return 1

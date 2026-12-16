@@ -106,8 +106,14 @@ main() {
     file="$(pair_file "$pair")"
     unit="$(unit_path "$pair")"
 
+    # A schedule always has its service file too: enable writes it before
+    # the timer, and disable removes it after the timer.
     if [[ -e "$unit" || -L "$unit" ]]; then
-        log_error "[$pair] has a service unit ($unit); run 'rclonex service disable $pair' first"
+        if [[ "$(unit_kind "$unit")" == "schedule" ]]; then
+            log_error "[$pair] has a schedule; run 'rclonex schedule disable $pair' first"
+        else
+            log_error "[$pair] has a service unit ($unit); run 'rclonex service disable $pair' first"
+        fi
 
         return 1
     fi

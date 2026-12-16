@@ -14,6 +14,7 @@ same text. Exit codes: `0` success, `1` failure or a declined confirmation,
 | [`sync`](#sync) | Runs a sync pair: push, pull, bisync, copy, or move |
 | [`mount`, `unmount`](#mount-and-unmount) | Mounts a mount pair once, or unmounts it |
 | [`service`](#service) | Runs a mount pair permanently as a systemd user service |
+| [`schedule`](#schedule) | Syncs a sync pair on a timer |
 | [`check`](#check) | Read-only health check |
 
 Pair files and their keys are described in
@@ -28,10 +29,11 @@ rclonex list --porcelain | cut -f1
 
 Shows each pair's remote, local directory, sync mode, whether LOCAL is
 mounted (`yes`, `no`, or `stale`, see [stale mounts](#stale-mounts)), its
-service state, and how many `RCLONE_ARG` lines it has (`ARGS`).
+service state (for a sync pair, its schedule's timer), how many
+`RCLONE_ARG` lines it has (`ARGS`), and its `SCHEDULE`.
 `--porcelain` prints tab-separated rows with no header or colors: pair,
-remote, local, sync mode, mounted, enabled, active, args count. New columns
-are only ever appended.
+remote, local, sync mode, mounted, enabled, active, args count, schedule.
+New columns are only ever appended.
 
 ## add
 
@@ -40,6 +42,7 @@ rclonex add documents
 rclonex add documents -r onedrive:Documents -l ~/Documents -s bisync
 rclonex add photos --remote onedrive:Pictures --local ~/Photos --sync-mode none
 rclonex add photos -r onedrive:Pictures -l ~/Photos --vol-name Photos --cache-mode full
+rclonex add backup -r onedrive:Backup -l ~/Documents -s copy-push --schedule 1d
 ```
 
 Creates `pairs.d/<pair>.conf`. On a terminal it asks for anything missing;
@@ -55,6 +58,11 @@ mount pair. On a terminal, a mount pair added without them gets the question
 "Customize mount settings?"; an empty answer leaves that key out of the file,
 so it keeps following `rclonex.conf`.
 
+Sync pairs also take `--schedule`, `--on-ac-power`, and `--random-delay`
+(the `SCHEDULE*` keys); on a terminal, a sync pair added without them gets
+"Run it on a schedule?". `add` only saves the keys: enable the schedule with
+`rclonex schedule enable <pair>` (see [Schedules](schedule.md)).
+
 ## edit
 
 ```bash
@@ -66,7 +74,8 @@ rclonex edit --global --set MOUNT_CACHE_MAX_SIZE=5G
 already typed in: Enter keeps it, editing changes it, and clearing the line
 unsets it, so it falls back to `rclonex.conf` or the built-in default. Mount
 settings are asked only for mount pairs, and choosing a sync mode removes
-them. It lists the changes and asks before saving.
+them; schedule settings are asked only for sync pairs. It lists the changes
+and asks before saving.
 
 - `--set KEY=VALUE` and `--unset KEY` change keys without prompting, for
   scripts (no terminal needed). `--set KEY=` with an empty value also unsets.
@@ -76,9 +85,12 @@ them. It lists the changes and asks before saving.
 
 The file is replaced only when the result is valid, and comments and the
 order of the other lines are kept. `edit` refuses to add `SYNC_MODE` to a
-pair that has a service. A running service keeps the old settings until
+pair that has a service, and to remove `SYNC_MODE` or `SCHEDULE` from a pair
+that has a schedule. A running service keeps the old settings until
 `rclonex service restart <pair>`; `edit --global` lists every pair whose
-service is running.
+service is running. A changed `SCHEDULE*` key needs `rclonex schedule
+restart <pair>`, and a new sync mode that deletes files gets a warning,
+since the schedule runs it without asking.
 
 There is no editor mode: to change comments or edit freely, open the file
 (`pairs.d/<pair>.conf` or `rclonex.conf`) in any editor, then run
@@ -93,7 +105,7 @@ rclonex remove photos -y
 
 Deletes the pair file after a confirmation (skipped with `-y`). Files in
 LOCAL and on the remote are not touched. It refuses while the pair has a
-service or LOCAL is mounted.
+service or a schedule, or LOCAL is mounted.
 
 ## sync
 
@@ -192,6 +204,21 @@ rclonex service disable photos
 
 Runs a mount pair permanently. See [Services](services.md).
 
+## schedule
+
+```bash
+rclonex schedule enable documents --schedule 15m
+rclonex schedule enable notes --schedule "Mon..Fri 09:00" --on-ac-power --random-delay 5m -y
+rclonex schedule status
+rclonex schedule disable documents
+```
+
+Syncs a sync pair on a systemd user timer: `enable` saves the options in the
+pair file, shows the plan, asks (unless `-y`), and starts the timer.
+`restart <pair>` applies a changed `SCHEDULE*` key, `disable <pair>`
+removes the timer, and `status [<pair>] [--porcelain]` shows the next and
+last runs and the last result. See [Schedules](schedule.md).
+
 ## check
 
 ```bash
@@ -204,5 +231,7 @@ A read-only health check that prints one `OK`, `WARN`, `FAIL`, `SKIP`, or
 config files, each pair's remote (configured and reachable; `--offline` skips
 the network), LOCAL, and `FILTER_FROM`, plus services: the user manager, each
 unit, orphan units, sync pairs that still have a service, linger, and the
-manager's `PATH` and `RCLONE_CONFIG`. Run it after editing a file by hand.
+manager's `PATH` and `RCLONE_CONFIG`. For schedules it checks `SCHEDULE`,
+units that differ from the pair file, orphan schedules, systemd 243 or
+newer, `systemd-analyze`, and `notify-send`. Run it after editing a file by hand.
 It exits 1 when any check fails.

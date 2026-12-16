@@ -107,12 +107,13 @@ rclonex check
 ```
 
 Sync the `documents` pair. Its first bisync run needs `--resync`; try it with
-`--dry-run` first:
+`--dry-run` first. Then let it sync every 15 minutes:
 
 ```bash
 rclonex sync documents --resync --dry-run
 rclonex sync documents --resync
 rclonex sync documents
+rclonex schedule enable documents --schedule 15m
 ```
 
 Mount the `photos` pair once, or run it as a service that mounts it at login:
@@ -128,8 +129,9 @@ rclonex service enable photos
 | Page | Covers |
 |---|---|
 | [Configuration](docs/configuration.md) | Pair files, their keys, sync pairs and mount pairs, `rclonex.conf` defaults, environment variables |
-| [Commands](docs/commands.md) | Every command and its options: `list`, `add`, `edit`, `remove`, `sync`, `mount`, `unmount`, `service`, `check` |
+| [Commands](docs/commands.md) | Every command and its options: `list`, `add`, `edit`, `remove`, `sync`, `mount`, `unmount`, `service`, `schedule`, `check` |
 | [Services](docs/services.md) | Running a mount pair permanently as a systemd user service |
+| [Schedules](docs/schedule.md) | Syncing a sync pair on a timer (systemd user timers), `SCHEDULE` values, failures |
 | [Advanced features](docs/advanced-features.md) | Passing rclone flags with `--` and `RCLONE_ARG` |
 
 Every command also accepts `-h`/`--help`, and `rclonex help <command>` shows

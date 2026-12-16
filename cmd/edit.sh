@@ -9,6 +9,8 @@ source "$RCLONEX_LIB/pairs.sh"
 source "$RCLONEX_LIB/systemd.sh"
 # shellcheck source=lib/prompt.sh
 source "$RCLONEX_LIB/prompt.sh"
+# shellcheck source=lib/schedule.sh
+source "$RCLONEX_LIB/schedule.sh"
 # shellcheck source=cmd/edit/interactive.sh
 source "$RCLONEX_CMD/edit/interactive.sh"
 
@@ -142,6 +144,21 @@ __validate_options() {
     fi
 }
 
+# Validates one typed value: SCHEDULE through systemd's calendar check
+# (D71), every other key through pair_validate_input.
+__valid_input() {
+    local key="$1"
+    local value="$2"
+
+    if [[ "$key" == "SCHEDULE" && -n "$value" ]]; then
+        schedule_valid "$value"
+
+        return $?
+    fi
+
+    pair_validate_input "$key" "$value"
+}
+
 # Checks each --set/--unset: an allowed key, not a required key being
 # unset, and a valid value.
 __validate_changes() {
@@ -174,7 +191,7 @@ __validate_changes() {
             continue
         fi
 
-        pair_validate_input "$key" "$value" || return 1
+        __valid_input "$key" "$value" || return 1
     done
 }
 
@@ -188,7 +205,42 @@ __adds_sync_mode_with_unit() {
 
     unit="$(unit_path "$pair")"
 
-    [[ -z "$old_mode" && -n "$new_mode" ]] && [[ -e "$unit" || -L "$unit" ]]
+    [[ -z "$old_mode" && -n "$new_mode" ]] && [[ -e "$unit" || -L "$unit" ]] \
+        && [[ "$(unit_kind "$unit")" == "mount" ]]
+}
+
+# Returns 0 when the pair has a schedule (its timer file exists).
+__has_schedule() {
+    local pair="$1"
+    local timer
+
+    timer="$(unit_path "$pair" timer)"
+
+    [[ -e "$timer" || -L "$timer" ]]
+}
+
+# Returns 0 (logged) when the edited pair would break its schedule (D80):
+# no SYNC_MODE or no SCHEDULE while the timer exists.
+__breaks_schedule() {
+    local pair="$1"
+    local new_mode="$2"
+    local new_schedule="$3"
+
+    __has_schedule "$pair" || return 1
+
+    if [[ -z "$new_mode" ]]; then
+        log_error "[$pair] has a schedule; run 'rclonex schedule disable $pair' before removing SYNC_MODE"
+
+        return 0
+    fi
+
+    if [[ -z "$new_schedule" ]]; then
+        log_error "[$pair] has a schedule; run 'rclonex schedule disable $pair' before removing SCHEDULE"
+
+        return 0
+    fi
+
+    return 1
 }
 
 __refuse_sync_mode_with_unit() {
@@ -216,6 +268,10 @@ __copy_valid() {
     if __adds_sync_mode_with_unit "$pair" "$old_mode" "${config[SYNC_MODE]}"; then
         __refuse_sync_mode_with_unit "$pair"
 
+        return 1
+    fi
+
+    if __breaks_schedule "$pair" "${config[SYNC_MODE]}" "${config[SCHEDULE]}"; then
         return 1
     fi
 }
@@ -265,6 +321,14 @@ __changes_from_options() {
     fi
 
     if [[ -z "$new_mode" ]]; then
+        for key in "${PAIR_SCHEDULE_KEYS[@]}"; do
+            if [[ -n "${set_changes_ref[$key]:-}" ]]; then
+                log_error "[$pair] $key only applies to sync pairs; this pair has no SYNC_MODE"
+
+                return 2
+            fi
+        done
+
         return 0
     fi
 
@@ -277,6 +341,45 @@ __changes_from_options() {
     done
 }
 
+# Warns after a saved edit of a pair with a schedule (D80): a changed
+# SCHEDULE* key needs `schedule restart`; a new sync mode that deletes
+# files now runs without asking.
+# shellcheck disable=SC2034 # info is filled by pair_sync_mode_info
+__warn_schedule() {
+    local pair="$1"
+    local changes_name="$2"
+    local new_mode="$3"
+    local -n schedule_changes_ref="$changes_name"
+    local -A info=()
+    local key
+
+    __has_schedule "$pair" || return 0
+
+    for key in "${PAIR_SCHEDULE_KEYS[@]}"; do
+        if [[ -n "${schedule_changes_ref[$key]+set}" ]]; then
+            log_warn "[$pair] run 'rclonex schedule restart $pair' to apply the new schedule"
+
+            break
+        fi
+    done
+
+    if [[ -z "${schedule_changes_ref[SYNC_MODE]+set}" || -z "$new_mode" ]]; then
+        return 0
+    fi
+
+    pair_sync_mode_info "$new_mode" info
+
+    case "${info[DELETES]}" in
+        dest)
+            log_warn "[$pair] its schedule now runs $new_mode, which deletes extra files on the destination, without asking"
+            ;;
+
+        source)
+            log_warn "[$pair] its schedule now runs $new_mode, which deletes moved files from the source, without asking"
+            ;;
+    esac
+}
+
 # Warns about every pair whose running service still uses the old defaults
 # (D45).
 __warn_active_services() {
@@ -287,13 +390,48 @@ __warn_active_services() {
     pair_list pairs
 
     for pair in "${pairs[@]}"; do
-        if unit_is_active "$pair"; then
+        if unit_mount_active "$pair"; then
             active+=("$pair")
         fi
     done
 
     if (( ${#active[@]} > 0 )); then
         log_warn "Running services keep the old settings until restarted: ${active[*]} (run 'rclonex service restart <pair>' for each)"
+    fi
+}
+
+# Warns about every schedule whose units still hold the old defaults after a
+# SCHEDULE* change in rclonex.conf: its timer and service are rebuilt only
+# by `schedule restart`.
+__warn_schedules() {
+    local changes_name="$1"
+    local -n global_changes_ref="$changes_name"
+    local -a pairs=()
+    local -a scheduled=()
+    local pair
+    local key
+    local changed=0
+
+    for key in "${PAIR_SCHEDULE_KEYS[@]}"; do
+        if [[ -n "${global_changes_ref[$key]+set}" ]]; then
+            changed=1
+        fi
+    done
+
+    if (( ! changed )); then
+        return 0
+    fi
+
+    pair_list pairs
+
+    for pair in "${pairs[@]}"; do
+        if __has_schedule "$pair"; then
+            scheduled+=("$pair")
+        fi
+    done
+
+    if (( ${#scheduled[@]} > 0 )); then
+        log_warn "Schedules keep the old settings until restarted: ${scheduled[*]} (run 'rclonex schedule restart <pair>' for each)"
     fi
 }
 
@@ -453,6 +591,7 @@ main() {
 
     if [[ -z "$pair" ]]; then
         __warn_active_services
+        __warn_schedules changes
 
         return 0
     fi
@@ -464,8 +603,9 @@ main() {
     fi
 
     __warn_kind_change "$pair" "${current[SYNC_MODE]:-}" "$new_mode" "${#pair_args[@]}"
+    __warn_schedule "$pair" changes "$new_mode"
 
-    if unit_is_active "$pair"; then
+    if unit_mount_active "$pair"; then
         log_warn "[$pair] its service is running; run 'rclonex service restart $pair' to apply the change"
     fi
 

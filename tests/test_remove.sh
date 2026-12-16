@@ -109,6 +109,19 @@ test_refused_while_stale() {
     assert_file "$(__pair_file photos)"
 }
 
+test_refused_while_a_schedule_exists() {
+    __pair docs
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.timer"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.service"
+
+    rclonex_run remove docs -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[docs] has a schedule; run 'rclonex schedule disable docs' first"
+    assert_file "$(__pair_file docs)"
+}
+
 main() {
     harness_main
 }

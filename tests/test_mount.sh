@@ -249,8 +249,15 @@ test_help_forms() {
     assert_contains "$RUN_STDOUT" "Usage: rclonex mount <pair> [--foreground]"
 }
 
+# __unit_file <pair> [kind]: a managed unit file, of a kind when given.
+__unit_file() {
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n%s' "${2:+# Kind: $2$'\n'}" > "$RCLONEX_UNIT_DIR/rclonex-$1.service"
+}
+
 test_active_service_is_refused() {
     __pair photos
+    __unit_file photos
     mock_reply systemctl.is-active 0 $'active\n'
 
     rclonex_run mount photos
@@ -274,6 +281,7 @@ test_the_service_itself_may_mount_while_activating() {
 
 test_another_units_cgroup_does_not_count() {
     __pair photos
+    __unit_file photos mount
     mock_reply systemctl.is-active 0 $'activating\n'
     export RCLONEX_CGROUP_FILE="$SANDBOX/cgroup"
     printf '0::/user.slice/user-1000.slice/user@1000.service/app.slice/rclonex-other.service\n' > "$RCLONEX_CGROUP_FILE"

@@ -116,11 +116,11 @@ __status() {
     if [[ -n "$pair" ]]; then
         file="$(unit_path "$pair")"
 
-        if [[ -e "$file" || -L "$file" ]]; then
+        if [[ -e "$file" || -L "$file" ]] && [[ "$(unit_kind "$file")" == "mount" ]]; then
             files=("$file")
         fi
     else
-        unit_list_files files
+        unit_list_files files mount
     fi
 
     if (( ${#files[@]} == 0 )); then

@@ -2,8 +2,9 @@
 #
 # Part of cmd/edit.sh: the interactive edit (D42), which asks for every key
 # starting from its current value. Sourced only by cmd/edit.sh, which provides
-# the libraries and the D15 guard helpers (__adds_sync_mode_with_unit,
-# __refuse_sync_mode_with_unit).
+# the libraries, __valid_input, and the guard helpers
+# (__adds_sync_mode_with_unit, __refuse_sync_mode_with_unit,
+# __breaks_schedule).
 
 # Asks for one text key, starting from its current value. Empty unsets it.
 __ask_key() {
@@ -14,7 +15,7 @@ __ask_key() {
     local value=""
 
     ask_valid_text "$(pair_key_prompt "$key" "$fallback" "$source")" \
-        "${ask_key_values_ref[$key]:-}" value pair_validate_input "$key" || return $?
+        "${ask_key_values_ref[$key]:-}" value __valid_input "$key" || return $?
     ask_key_values_ref["$key"]="$value"
 }
 
@@ -71,24 +72,40 @@ __ask_pair() {
             mode=""
         fi
 
-        if ! __adds_sync_mode_with_unit "$pair" "$old_mode" "$mode"; then
-            break
+        if __adds_sync_mode_with_unit "$pair" "$old_mode" "$mode"; then
+            __refuse_sync_mode_with_unit "$pair"
+
+            continue
         fi
 
-        __refuse_sync_mode_with_unit "$pair"
+        # Only the missing SYNC_MODE is checked here; SCHEDULE is asked later.
+        if [[ -z "$mode" ]] && __breaks_schedule "$pair" "" "-"; then
+            continue
+        fi
+
+        break
     done
 
     pair_new_ref[SYNC_MODE]="$mode"
     __ask_key FILTER_FROM "${defaults[FILTER_FROM]}" "${sources[FILTER_FROM]}" "$new_name" || return $?
 
-    # A sync pair drops its mount settings (D13).
+    # A sync pair drops its mount settings (D13) and asks for its schedule
+    # settings; a mount pair drops the schedule settings (D80).
     if [[ -n "$mode" ]]; then
         for key in "${PAIR_MOUNT_KEYS[@]}"; do
             pair_new_ref["$key"]=""
         done
 
+        for key in "${PAIR_SCHEDULE_KEYS[@]}"; do
+            __ask_key "$key" "${defaults[$key]}" "${sources[$key]}" "$new_name" || return $?
+        done
+
         return 0
     fi
+
+    for key in "${PAIR_SCHEDULE_KEYS[@]}"; do
+        pair_new_ref["$key"]=""
+    done
 
     for key in "${PAIR_MOUNT_KEYS[@]}"; do
         if [[ "$key" == "MOUNT_CACHE_MODE" ]]; then

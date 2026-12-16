@@ -313,29 +313,43 @@ __fetch_repo() {
     fi
 }
 
-# Fills pairs_name with the pairs of managed rclonex units.
-# shellcheck disable=SC2178 # pairs_ref is a nameref to the caller's array
+# Fills services_name with the pairs of managed mount services and
+# schedules_name with the pairs of managed schedules.
+# shellcheck disable=SC2178 # namerefs to the caller's arrays
 __managed_unit_pairs() {
-    local pairs_name="$1"
-    local -n pairs_ref="$pairs_name"
+    local services_name="$1"
+    local schedules_name="$2"
+    local -n services_ref="$services_name"
+    local -n schedules_ref="$schedules_name"
     local file
     local name
     local first
+    local kind
     local marker="# Managed by rclonex"
 
-    pairs_ref=()
+    services_ref=()
+    schedules_ref=()
 
     for file in "$(__unit_dir)"/rclonex-*.service; do
-        if [[ -L "$file" || ! -f "$file" ]]; then
+        # Templates (rclonex-notify@.service) are not pairs.
+        if [[ -L "$file" || ! -f "$file" || "${file##*/}" == *@* ]]; then
             continue
         fi
 
         first=""
-        IFS= read -r first < "$file" || true
+        kind=""
+        { IFS= read -r first && IFS= read -r kind; } < "$file" || true
 
-        if [[ "$first" == "$marker" ]]; then
-            name="${file##*/rclonex-}"
-            pairs_ref+=("${name%.service}")
+        if [[ "$first" != "$marker" ]]; then
+            continue
+        fi
+
+        name="${file##*/rclonex-}"
+
+        if [[ "$kind" == "# Kind: schedule" ]]; then
+            schedules_ref+=("${name%.service}")
+        else
+            services_ref+=("${name%.service}")
         fi
     done
 }
@@ -461,7 +475,8 @@ __uninstall() {
     local link="$bin_dir/rclonex"
     local resolved
     local repo
-    local -a pairs=()
+    local -a services=()
+    local -a schedules=()
     local pair
     local config_dir
 
@@ -489,13 +504,17 @@ __uninstall() {
 
     __log_success "Removed $link"
 
-    __managed_unit_pairs pairs
+    __managed_unit_pairs services schedules
 
-    if (( ${#pairs[@]} > 0 )); then
-        __log_warn "These services run $repo/rclonex and break if $repo is deleted:"
+    if (( ${#services[@]} + ${#schedules[@]} > 0 )); then
+        __log_warn "These services and schedules run $repo/rclonex and break if $repo is deleted:"
 
-        for pair in "${pairs[@]}"; do
+        for pair in "${services[@]}"; do
             __log_info "  $repo/rclonex service disable $pair"
+        done
+
+        for pair in "${schedules[@]}"; do
+            __log_info "  $repo/rclonex schedule disable $pair"
         done
     fi
 

@@ -197,7 +197,7 @@ test_global_file_rejects_pair_only_keys() {
     run_cmd pair_load docs config
 
     assert_status 1
-    assert_contains "$RUN_STDERR" "rclonex.conf:1: unknown key REMOTE"
+    assert_contains "$RUN_STDERR" "rclonex.conf:1: REMOTE is not allowed here (allowed: FILTER_FROM SCHEDULE_AC_POWER SCHEDULE_RANDOM_DELAY MOUNT_CACHE_MODE"
 }
 
 test_home_prefixes_are_expanded_in_path_keys_only() {
@@ -250,7 +250,8 @@ test_every_parse_error_is_reported_with_file_and_line() {
     assert_status 1
     assert_contains "$RUN_STDERR" "$file:2: malformed line"
     assert_contains "$RUN_STDERR" "$file:3: whitespace after ="
-    assert_contains "$RUN_STDERR" "$file:4: unknown key BOGUS"
+    assert_contains "$RUN_STDERR" "$file:4: BOGUS is not allowed here (allowed: REMOTE LOCAL"
+    assert_contains "$RUN_STDERR" "MOUNT_CACHE_MAX_AGE RCLONE_ARG)"
     assert_contains "$RUN_STDERR" "$file:5: duplicate key REMOTE"
     assert_contains "$RUN_STDERR" "$file:6: SYNC_MODE has an unterminated"
     assert_contains "$RUN_STDERR" "$file:7: malformed line"
@@ -415,7 +416,7 @@ test_vol_name_is_a_pair_key_but_not_a_global_one() {
     run_cmd pair_global_valid
 
     assert_status 1
-    assert_contains "$RUN_STDERR" "unknown key MOUNT_VOL_NAME"
+    assert_contains "$RUN_STDERR" "MOUNT_VOL_NAME is not allowed here"
 }
 
 test_defaults_are_built_in_then_global() {
@@ -690,11 +691,11 @@ test_rclone_arg_in_rclonex_conf_is_refused() {
 
     run_cmd pair_load docs config
     assert_status 1
-    assert_contains "$RUN_STDERR" "rclonex.conf:2: RCLONE_ARG is only allowed in pair files"
+    assert_contains "$RUN_STDERR" "rclonex.conf:2: RCLONE_ARG is not allowed here"
 
     run_cmd pair_global_valid
     assert_status 1
-    assert_contains "$RUN_STDERR" "rclonex.conf:2: RCLONE_ARG is only allowed in pair files"
+    assert_contains "$RUN_STDERR" "rclonex.conf:2: RCLONE_ARG is not allowed here"
 }
 
 # shellcheck disable=SC2034 # the arrays are read by name
@@ -711,7 +712,7 @@ test_read_values_returns_rclone_args_only_when_asked() {
 
     run_cmd pair_read_values "$SANDBOX/p.conf" values PAIR_KEYS
     assert_status 1
-    assert_contains "$RUN_STDERR" "p.conf:2: RCLONE_ARG is only allowed in pair files"
+    assert_contains "$RUN_STDERR" "p.conf:2: RCLONE_ARG is not allowed here"
 }
 
 # shellcheck disable=SC2034 # the arrays are read by name
@@ -736,6 +737,71 @@ test_file_keys_ignore_rclone_arg() {
     pair_file_keys docs keys
 
     assert_eq "REMOTE LOCAL" "${keys[*]}"
+}
+
+# --- schedule keys ----------------------------------------------------------
+
+test_schedule_keys_load_for_a_sync_pair() {
+    local -A config=()
+
+    __put docs.conf $'REMOTE=od:Docs\nLOCAL=/srv/docs\nSYNC_MODE=push\nSCHEDULE="Mon..Fri 09:00"\nSCHEDULE_AC_POWER=true\nSCHEDULE_RANDOM_DELAY=2m\n'
+    use_lib pairs
+
+    pair_load docs config
+
+    assert_eq "Mon..Fri 09:00" "${config[SCHEDULE]}"
+    assert_eq "true" "${config[SCHEDULE_AC_POWER]}"
+    assert_eq "2m" "${config[SCHEDULE_RANDOM_DELAY]}"
+    assert_no_mock_calls systemd-analyze
+}
+
+test_schedule_option_values_are_checked() {
+    local -A config=()
+
+    __put a.conf $'REMOTE=od:A\nLOCAL=/srv/a\nSYNC_MODE=push\nSCHEDULE_AC_POWER=yes\n'
+    __put b.conf $'REMOTE=od:B\nLOCAL=/srv/b\nSYNC_MODE=push\nSCHEDULE_RANDOM_DELAY=5min\n'
+    use_lib pairs
+
+    run_cmd pair_load a config
+    assert_status 1
+    assert_contains "$RUN_STDERR" "SCHEDULE_AC_POWER must be true or false"
+
+    run_cmd pair_load b config
+    assert_status 1
+    assert_contains "$RUN_STDERR" "SCHEDULE_RANDOM_DELAY must be a delay such as 30s, 5m, or 1h"
+}
+
+test_schedule_is_refused_in_rclonex_conf() {
+    local -A values=()
+    local -A sources=()
+
+    __put_global $'SCHEDULE=15m\n'
+    use_lib pairs
+
+    run_cmd pair_defaults values sources
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "SCHEDULE is not allowed here"
+}
+
+test_rclonex_conf_sets_schedule_defaults_a_pair_overrides() {
+    local -A config=()
+
+    __put_global $'SCHEDULE_AC_POWER=true\nSCHEDULE_RANDOM_DELAY=5m\n'
+    __put docs.conf $'REMOTE=od:\nLOCAL=/data/docs\nSYNC_MODE=push\n'
+    __put notes.conf $'REMOTE=od:\nLOCAL=/data/notes\nSYNC_MODE=push\nSCHEDULE_AC_POWER=false\nSCHEDULE_RANDOM_DELAY=0\n'
+    use_lib pairs
+
+    pair_load docs config
+    assert_eq "true 5m" "${config[SCHEDULE_AC_POWER]} ${config[SCHEDULE_RANDOM_DELAY]}"
+
+    pair_load notes config
+    assert_eq "false 0" "${config[SCHEDULE_AC_POWER]} ${config[SCHEDULE_RANDOM_DELAY]}"
+
+    __put_global $'SCHEDULE_RANDOM_DELAY=5min\n'
+    run_cmd pair_global_valid
+    assert_status 1
+    assert_contains "$RUN_STDERR" "SCHEDULE_RANDOM_DELAY must be a delay"
 }
 
 # --- pair_require_kind -----------------------------------------------------

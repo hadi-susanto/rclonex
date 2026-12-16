@@ -25,6 +25,7 @@ __env() {
 __expected_unit() {
     printf '%s\n' \
         "# Managed by rclonex" \
+        "# Kind: mount" \
         "[Unit]" \
         "Description=rclonex mount: $1" \
         "" \
@@ -428,6 +429,39 @@ test_enable_clears_a_stale_local() {
     assert_status 0
     assert_eq "fusermount3 -u $SANDBOX/photos" "$(mock_calls fusermount3)"
     assert_file "$(__unit photos)"
+}
+
+test_disable_and_restart_refuse_a_schedule_unit() {
+    __env
+    __pair docs
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$(__unit docs)"
+
+    rclonex_run service disable docs
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[docs] has a schedule, not a service; run 'rclonex schedule disable docs'"
+
+    rclonex_run service restart docs
+    assert_status 1
+    assert_contains "$RUN_STDERR" "run 'rclonex schedule restart docs'"
+
+    assert_file "$(__unit docs)"
+    assert_not_contains "$(mock_calls systemctl)" "disable --now"
+}
+
+test_status_lists_mount_units_only() {
+    __env
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$(__unit docs)"
+
+    rclonex_run service status --porcelain
+
+    assert_status 0
+    assert_eq "" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "No rclonex services"
+
+    rclonex_run service status docs --porcelain
+    assert_eq "" "$RUN_STDOUT"
 }
 
 main() {
