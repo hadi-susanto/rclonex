@@ -287,22 +287,49 @@ __prompt_mount_settings() {
 }
 
 # Asks for the schedule settings of a sync pair (D80): SCHEDULE, then AC
-# power and the random delay; an empty delay leaves the key out.
+# power and the random delay. An answer equal to the default (built-in or
+# rclonex.conf) leaves the key out, so the pair follows the default.
 # shellcheck disable=SC2034 # schedule_prompt_ref writes to the caller's array
 __prompt_schedule_settings() {
     local options_name="$1"
     local -n schedule_prompt_ref="$options_name"
+    local -A defaults=()
+    local -A sources=()
     local value=""
+    local ac_default=0
+    local ac_answer=0
+    local status=0
+
+    if ! pair_defaults defaults sources; then
+        log_warn "rclonex.conf is invalid; showing built-in defaults"
+    fi
 
     ask_valid_text "$(pair_key_prompt SCHEDULE)" "" value schedule_valid || return $?
     schedule_prompt_ref[SCHEDULE]="$value"
 
-    if ask_confirm "Only run on AC power?" 0; then
+    if [[ "${defaults[SCHEDULE_AC_POWER]}" == "true" ]]; then
+        ac_default=1
+    fi
+
+    ask_confirm "Only run on AC power?" "$ac_default" || status=$?
+
+    if (( status == 2 )); then
+        return 2
+    fi
+
+    if (( status == 0 )); then
+        ac_answer=1
+    fi
+
+    if (( ac_answer && ! ac_default )); then
         schedule_prompt_ref[SCHEDULE_AC_POWER]="true"
+    elif (( ! ac_answer && ac_default )); then
+        schedule_prompt_ref[SCHEDULE_AC_POWER]="false"
     fi
 
     value=""
-    ask_valid_text "$(pair_key_prompt SCHEDULE_RANDOM_DELAY)" "" value pair_validate_input SCHEDULE_RANDOM_DELAY || return $?
+    ask_valid_text "$(pair_key_prompt SCHEDULE_RANDOM_DELAY "${defaults[SCHEDULE_RANDOM_DELAY]}" "${sources[SCHEDULE_RANDOM_DELAY]}")" \
+        "" value pair_validate_input SCHEDULE_RANDOM_DELAY || return $?
     schedule_prompt_ref[SCHEDULE_RANDOM_DELAY]="$value"
 }
 

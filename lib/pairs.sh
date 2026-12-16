@@ -31,6 +31,8 @@ declare -gra PAIR_KEYS=(
 # shellcheck disable=SC2034 # passed by name to __pair_parse_file
 declare -gra PAIR_GLOBAL_KEYS=(
     FILTER_FROM
+    SCHEDULE_AC_POWER
+    SCHEDULE_RANDOM_DELAY
     MOUNT_CACHE_MODE
     MOUNT_CACHE_DIR
     MOUNT_CACHE_MAX_SIZE
@@ -48,7 +50,8 @@ declare -gra PAIR_MOUNT_KEYS=(
 )
 
 # Pair keys that only apply to sync pairs: when `rclonex schedule` runs the
-# pair (D71, D72). A mount pair ignores them; rclonex.conf refuses them.
+# pair (D71, D72). A mount pair ignores them; rclonex.conf may set
+# SCHEDULE_AC_POWER and SCHEDULE_RANDOM_DELAY as defaults, never SCHEDULE.
 # shellcheck disable=SC2034 # used by add, edit, check, and schedule
 declare -gra PAIR_SCHEDULE_KEYS=(
     SCHEDULE
@@ -244,6 +247,12 @@ pair_global_template() {
 # built-in defaults.
 #
 #FILTER_FROM="/path/to/filter-rules.txt"
+#
+# Scheduled syncs (rclonex schedule); after a change, run
+# 'rclonex schedule restart <pair>' for each schedule.
+#SCHEDULE_AC_POWER="false"
+#SCHEDULE_RANDOM_DELAY="5m"
+#
 #MOUNT_CACHE_MODE="writes"
 #MOUNT_CACHE_DIR="~/.cache/rclone"
 #MOUNT_CACHE_MAX_SIZE="1G"
@@ -602,13 +611,17 @@ pair_key_prompt() {
             ;;
 
         SCHEDULE_AC_POWER)
-            printf '%s\n' "Only on AC power (true or false; empty = false)"
+            if [[ -z "$fallback" ]]; then
+                printf '%s\n' "Only on AC power (true or false; empty = false)"
 
-            return 0
+                return 0
+            fi
+
+            label="Only on AC power (true or false)"
             ;;
 
         SCHEDULE_RANDOM_DELAY)
-            label="Random delay before each run, e.g. 30s, 5m, 1h"
+            label="Random delay before each run, e.g. 30s, 5m, 1h, 0 = none"
             ;;
 
         MOUNT_VOL_NAME)
@@ -719,8 +732,8 @@ pair_validate_value() {
             ;;
 
         SCHEDULE_RANDOM_DELAY)
-            if [[ ! "$value" =~ ^[1-9][0-9]*[smh]$ ]]; then
-                reason="must be a delay such as 30s, 5m, or 1h"
+            if [[ ! "$value" =~ ^(0|[1-9][0-9]*[smh])$ ]]; then
+                reason="must be a delay such as 30s, 5m, or 1h, or 0 for none"
             fi
             ;;
 

@@ -197,7 +197,7 @@ test_global_file_rejects_pair_only_keys() {
     run_cmd pair_load docs config
 
     assert_status 1
-    assert_contains "$RUN_STDERR" "rclonex.conf:1: REMOTE is not allowed here (allowed: FILTER_FROM MOUNT_CACHE_MODE"
+    assert_contains "$RUN_STDERR" "rclonex.conf:1: REMOTE is not allowed here (allowed: FILTER_FROM SCHEDULE_AC_POWER SCHEDULE_RANDOM_DELAY MOUNT_CACHE_MODE"
 }
 
 test_home_prefixes_are_expanded_in_path_keys_only() {
@@ -771,7 +771,7 @@ test_schedule_option_values_are_checked() {
     assert_contains "$RUN_STDERR" "SCHEDULE_RANDOM_DELAY must be a delay such as 30s, 5m, or 1h"
 }
 
-test_schedule_keys_are_refused_in_rclonex_conf() {
+test_schedule_is_refused_in_rclonex_conf() {
     local -A values=()
     local -A sources=()
 
@@ -782,6 +782,26 @@ test_schedule_keys_are_refused_in_rclonex_conf() {
 
     assert_status 1
     assert_contains "$RUN_STDERR" "SCHEDULE is not allowed here"
+}
+
+test_rclonex_conf_sets_schedule_defaults_a_pair_overrides() {
+    local -A config=()
+
+    __put_global $'SCHEDULE_AC_POWER=true\nSCHEDULE_RANDOM_DELAY=5m\n'
+    __put docs.conf $'REMOTE=od:\nLOCAL=/data/docs\nSYNC_MODE=push\n'
+    __put notes.conf $'REMOTE=od:\nLOCAL=/data/notes\nSYNC_MODE=push\nSCHEDULE_AC_POWER=false\nSCHEDULE_RANDOM_DELAY=0\n'
+    use_lib pairs
+
+    pair_load docs config
+    assert_eq "true 5m" "${config[SCHEDULE_AC_POWER]} ${config[SCHEDULE_RANDOM_DELAY]}"
+
+    pair_load notes config
+    assert_eq "false 0" "${config[SCHEDULE_AC_POWER]} ${config[SCHEDULE_RANDOM_DELAY]}"
+
+    __put_global $'SCHEDULE_RANDOM_DELAY=5min\n'
+    run_cmd pair_global_valid
+    assert_status 1
+    assert_contains "$RUN_STDERR" "SCHEDULE_RANDOM_DELAY must be a delay"
 }
 
 # --- pair_require_kind -----------------------------------------------------

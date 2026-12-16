@@ -97,7 +97,7 @@ __ask_pair() {
         done
 
         for key in "${PAIR_SCHEDULE_KEYS[@]}"; do
-            __ask_key "$key" "" "" "$new_name" || return $?
+            __ask_key "$key" "${defaults[$key]}" "${sources[$key]}" "$new_name" || return $?
         done
 
         return 0

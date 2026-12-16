@@ -367,6 +367,26 @@ test_interactive_schedule_settings_are_asked_on_yes() {
     assert_contains "$(cat "$(__pair_file docs)")" $'SCHEDULE="1h"\nSCHEDULE_AC_POWER="true"\nSCHEDULE_RANDOM_DELAY="30s"'
 }
 
+test_interactive_schedule_settings_follow_rclonex_conf_defaults() {
+    mkdir -p "$RCLONEX_CONFIG_DIR"
+    printf 'SCHEDULE_AC_POWER=true\nSCHEDULE_RANDOM_DELAY=5m\n' > "$RCLONEX_CONFIG_DIR/rclonex.conf"
+
+    # push, yes, schedule, AC power default (yes), delay default
+    run_tty $'2\ny\n1h\n\n\n' "$RCLONEX_REPO_DIR/rclonex" add docs -r od: -l /data/docs
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "Only run on AC power? [Y/n]"
+    assert_contains "$RUN_STDOUT" "(empty = 5m, rclonex.conf)"
+    assert_not_contains "$(cat "$(__pair_file docs)")" "SCHEDULE_AC_POWER"
+    assert_not_contains "$(cat "$(__pair_file docs)")" "SCHEDULE_RANDOM_DELAY"
+
+    # AC power no opts out
+    run_tty $'2\ny\n1h\nn\n\n' "$RCLONEX_REPO_DIR/rclonex" add notes -r od: -l /data/notes
+
+    assert_status 0
+    assert_contains "$(cat "$(__pair_file notes)")" 'SCHEDULE_AC_POWER="false"'
+}
+
 test_interactive_schedule_is_not_asked_with_flags_or_for_mount_pairs() {
     # "none" is not offered, so 1 is push
     run_tty $'1\n' "$RCLONEX_REPO_DIR/rclonex" add docs -r od: -l /data/docs --schedule 1d

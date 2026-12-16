@@ -216,6 +216,27 @@ test_enable_writes_ac_power_and_random_delay() {
     assert_contains "$(cat "$(__timer docs)")" "RandomizedDelaySec=2m"
 }
 
+test_enable_uses_rclonex_conf_defaults_without_copying_them() {
+    __pair docs copy-push
+    __env
+    printf 'SCHEDULE_AC_POWER=true\nSCHEDULE_RANDOM_DELAY=2m\n' > "$RCLONEX_CONFIG_DIR/rclonex.conf"
+
+    rclonex_run schedule enable docs --schedule 1h -y
+
+    assert_status 0
+    assert_not_contains "$(__pair_text docs)" "SCHEDULE_AC_POWER"
+    assert_not_contains "$(__pair_text docs)" "SCHEDULE_RANDOM_DELAY"
+    assert_contains "$(cat "$(__service docs)")" "ConditionACPower=true"
+    assert_contains "$(cat "$(__timer docs)")" "RandomizedDelaySec=2m"
+    assert_contains "$RUN_STDERR" "on AC power only, random delay 2m"
+
+    rclonex_run schedule enable docs --random-delay 0 -y
+
+    assert_status 0
+    assert_contains "$(__pair_text docs)" 'SCHEDULE_RANDOM_DELAY="0"'
+    assert_not_contains "$(cat "$(__timer docs)")" "RandomizedDelaySec"
+}
+
 test_enable_uses_the_pair_files_schedule() {
     __pair docs copy-push $'SCHEDULE=1d\n'
     __env

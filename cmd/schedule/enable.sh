@@ -246,7 +246,7 @@ __print_plan() {
         details+=", on AC power only"
     fi
 
-    if [[ -n "$random_delay" ]]; then
+    if [[ -n "$random_delay" && "$random_delay" != "0" ]]; then
         details+=", random delay $random_delay"
     fi
 

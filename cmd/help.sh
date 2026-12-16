@@ -359,9 +359,12 @@ SCHEDULE:
 Options:
   --schedule SPEC     With enable: set SCHEDULE first
   --on-ac-power       With enable: SCHEDULE_AC_POWER=true (skip runs on battery)
-  --random-delay D    With enable: SCHEDULE_RANDOM_DELAY (30s, 5m, 1h)
+  --random-delay D    With enable: SCHEDULE_RANDOM_DELAY (30s, 5m, 1h, 0 = none)
   -y, --yes           With enable: skip the confirmation
   --porcelain         With status: tab-separated rows, no header or colors
+
+SCHEDULE_AC_POWER and SCHEDULE_RANDOM_DELAY may also be defaults in
+rclonex.conf (rclonex edit --global); a pair's own value wins.
 
 A run is skipped, without a failure notice, while the remote is unreachable
 or another sync of the pair is running. A failed run shows a desktop

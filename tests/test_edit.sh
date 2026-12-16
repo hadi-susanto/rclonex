@@ -369,7 +369,7 @@ test_set_on_an_invalid_file_changes_nothing() {
 # --- --global (D44, D45) -------------------------------------------------------
 
 test_global_interactive_creates_the_file_from_the_template() {
-    __ask $'\n5\n\n\n\ny\n' --global
+    __ask $'\n\n\n5\n\n\n\ny\n' --global
 
     assert_status 0
     assert_not_contains "$RUN_STDOUT" "Remote"
@@ -384,7 +384,7 @@ test_global_interactive_fallback_is_built_in_even_when_set() {
     mkdir -p "$RCLONEX_CONFIG_DIR"
     printf 'MOUNT_CACHE_MAX_SIZE=5G\n' > "$(__global_file)"
 
-    __ask $'\n\n\n\n\n' --global
+    __ask $'\n\n\n\n\n\n\n' --global
 
     assert_status 0
     assert_contains "$RUN_STDOUT" "Cache max size (empty = 1G, built-in)"
@@ -428,6 +428,25 @@ test_global_save_lists_active_services() {
 
     assert_status 0
     assert_contains "$RUN_STDERR" "Running services keep the old settings until restarted: docs"
+}
+
+test_global_schedule_change_lists_schedules_to_restart() {
+    __put_pair
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.timer"
+
+    rclonex_run edit --global --set MOUNT_CACHE_MODE=full
+    assert_status 0
+    assert_not_contains "$RUN_STDERR" "Schedules keep"
+
+    rclonex_run edit --global --set SCHEDULE_AC_POWER=true
+    assert_status 0
+    assert_contains "$(cat "$(__global_file)")" 'SCHEDULE_AC_POWER="true"'
+    assert_contains "$RUN_STDERR" "Schedules keep the old settings until restarted: docs (run 'rclonex schedule restart <pair>' for each)"
+
+    rclonex_run edit --global --set SCHEDULE=15m
+    assert_status 2
+    assert_contains "$RUN_STDERR" "Unknown key: SCHEDULE"
 }
 
 # --- copy and move sync modes (D48) -------------------------------------------

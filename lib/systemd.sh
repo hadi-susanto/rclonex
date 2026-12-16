@@ -313,7 +313,7 @@ __unit_schedule_timer_content() {
     printf '%s\n' "$__UNIT_MARKER" "# Kind: schedule" "[Unit]" "Description=rclonex schedule: $pair" \
         "" "[Timer]" "OnCalendar=$calendar" "Persistent=true"
 
-    if [[ -n "$random_delay" ]]; then
+    if [[ -n "$random_delay" && "$random_delay" != "0" ]]; then
         printf '%s\n' "RandomizedDelaySec=$random_delay"
     fi
 
@@ -350,7 +350,7 @@ unit_notify_path() {
 #   rclonex         Absolute path of the rclonex entrypoint.
 #   calendar        OnCalendar= expression.
 #   ac_power        SCHEDULE_AC_POWER value ("true" adds ConditionACPower).
-#   random_delay    SCHEDULE_RANDOM_DELAY value (empty for none).
+#   random_delay    SCHEDULE_RANDOM_DELAY value (empty or 0 for none).
 #   changed_name    Optional variable set to 1 when the service or the timer
 #                   was written, 0 otherwise.
 #

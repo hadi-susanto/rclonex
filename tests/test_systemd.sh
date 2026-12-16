@@ -356,6 +356,11 @@ test_write_schedule_adds_ac_power_and_random_delay_only_when_set() {
 
     assert_not_contains "$(cat "$(__unit docs)")" "ConditionACPower"
     assert_not_contains "$(cat "$RCLONEX_UNIT_DIR/rclonex-docs.timer")" "RandomizedDelaySec"
+
+    unit_write_schedule docs /r/rclonex daily false 2m
+    unit_write_schedule docs /r/rclonex daily false 0
+
+    assert_not_contains "$(cat "$RCLONEX_UNIT_DIR/rclonex-docs.timer")" "RandomizedDelaySec"
 }
 
 test_write_schedule_unchanged_writes_and_reloads_nothing() {

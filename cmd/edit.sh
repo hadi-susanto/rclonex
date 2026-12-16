@@ -400,6 +400,41 @@ __warn_active_services() {
     fi
 }
 
+# Warns about every schedule whose units still hold the old defaults after a
+# SCHEDULE* change in rclonex.conf: its timer and service are rebuilt only
+# by `schedule restart`.
+__warn_schedules() {
+    local changes_name="$1"
+    local -n global_changes_ref="$changes_name"
+    local -a pairs=()
+    local -a scheduled=()
+    local pair
+    local key
+    local changed=0
+
+    for key in "${PAIR_SCHEDULE_KEYS[@]}"; do
+        if [[ -n "${global_changes_ref[$key]+set}" ]]; then
+            changed=1
+        fi
+    done
+
+    if (( ! changed )); then
+        return 0
+    fi
+
+    pair_list pairs
+
+    for pair in "${pairs[@]}"; do
+        if __has_schedule "$pair"; then
+            scheduled+=("$pair")
+        fi
+    done
+
+    if (( ${#scheduled[@]} > 0 )); then
+        log_warn "Schedules keep the old settings until restarted: ${scheduled[*]} (run 'rclonex schedule restart <pair>' for each)"
+    fi
+}
+
 # Lists the pair's RCLONE_ARG values read-only before the prompts (D65).
 __show_rclone_args() {
     local pair="$1"
@@ -556,6 +591,7 @@ main() {
 
     if [[ -z "$pair" ]]; then
         __warn_active_services
+        __warn_schedules changes
 
         return 0
     fi
