@@ -17,6 +17,9 @@ declare -gra PAIR_KEYS=(
     LOCAL
     SYNC_MODE
     FILTER_FROM
+    SCHEDULE
+    SCHEDULE_AC_POWER
+    SCHEDULE_RANDOM_DELAY
     MOUNT_VOL_NAME
     MOUNT_CACHE_MODE
     MOUNT_CACHE_DIR
@@ -42,6 +45,15 @@ declare -gra PAIR_MOUNT_KEYS=(
     MOUNT_CACHE_DIR
     MOUNT_CACHE_MAX_SIZE
     MOUNT_CACHE_MAX_AGE
+)
+
+# Pair keys that only apply to sync pairs: when `rclonex schedule` runs the
+# pair (D71, D72). A mount pair ignores them; rclonex.conf refuses them.
+# shellcheck disable=SC2034 # used by add, edit, check, and schedule
+declare -gra PAIR_SCHEDULE_KEYS=(
+    SCHEDULE
+    SCHEDULE_AC_POWER
+    SCHEDULE_RANDOM_DELAY
 )
 
 # The only key that may repeat: each line is one extra rclone argument,
@@ -585,6 +597,20 @@ pair_key_prompt() {
             label="Filter file (--filter-from)"
             ;;
 
+        SCHEDULE)
+            label="Schedule, e.g. 15m, 1h, 1d, 02:30, Mon..Fri 09:00"
+            ;;
+
+        SCHEDULE_AC_POWER)
+            printf '%s\n' "Only on AC power (true or false; empty = false)"
+
+            return 0
+            ;;
+
+        SCHEDULE_RANDOM_DELAY)
+            label="Random delay before each run, e.g. 30s, 5m, 1h"
+            ;;
+
         MOUNT_VOL_NAME)
             label="Volume name"
             ;;
@@ -678,6 +704,23 @@ pair_validate_value() {
         FILTER_FROM | MOUNT_CACHE_DIR)
             if [[ "$value" != /* ]]; then
                 reason="must be an absolute path"
+            fi
+            ;;
+
+        SCHEDULE)
+            # Checked by schedule_valid (lib/schedule.sh), which runs
+            # systemd-analyze; parsing never does (D71).
+            ;;
+
+        SCHEDULE_AC_POWER)
+            if [[ "$value" != "true" && "$value" != "false" ]]; then
+                reason="must be true or false"
+            fi
+            ;;
+
+        SCHEDULE_RANDOM_DELAY)
+            if [[ ! "$value" =~ ^[1-9][0-9]*[smh]$ ]]; then
+                reason="must be a delay such as 30s, 5m, or 1h"
             fi
             ;;
 
@@ -1235,6 +1278,12 @@ __pair_parse_file() {
 
         if [[ "$parse_key" == "$PAIR_ARG_KEY" && -z "$args_name" ]]; then
             log_error "$parse_where: $PAIR_ARG_KEY is only allowed in pair files"
+            parse_failed=1
+            continue
+        fi
+
+        if [[ -z "${parse_allowed[$parse_key]:-}" && " ${PAIR_SCHEDULE_KEYS[*]} " == *" $parse_key "* ]]; then
+            log_error "$parse_where: $parse_key is only allowed in pair files"
             parse_failed=1
             continue
         fi
