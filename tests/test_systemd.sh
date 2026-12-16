@@ -303,6 +303,149 @@ test_linger() {
     assert_status 1
 }
 
+test_write_schedule_writes_service_timer_and_template() {
+    local changed=""
+
+    use_lib systemd
+
+    unit_write_schedule docs "/opt/my rclonex/rclonex" "*-*-* *:00/15:00" "" "" changed
+
+    assert_eq 1 "$changed"
+    assert_eq '# Managed by rclonex
+# Kind: schedule
+[Unit]
+Description=rclonex sync: docs
+OnFailure=rclonex-notify@%n.service
+
+[Service]
+Type=oneshot
+ExecCondition="/opt/my rclonex/rclonex" schedule ready docs
+ExecStart="/opt/my rclonex/rclonex" sync docs -y
+SuccessExitStatus=130 143' "$(cat "$(__unit docs)")"
+    assert_eq '# Managed by rclonex
+# Kind: schedule
+[Unit]
+Description=rclonex schedule: docs
+
+[Timer]
+OnCalendar=*-*-* *:00/15:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target' "$(cat "$RCLONEX_UNIT_DIR/rclonex-docs.timer")"
+    assert_eq '# Managed by rclonex
+# Kind: notify
+[Unit]
+Description=rclonex failure notice: %i
+
+[Service]
+Type=oneshot
+ExecStart="/opt/my rclonex/rclonex" schedule notify %i' "$(cat "$RCLONEX_UNIT_DIR/rclonex-notify@.service")"
+    assert_mock_log "systemctl --user daemon-reload"
+}
+
+test_write_schedule_adds_ac_power_and_random_delay_only_when_set() {
+    use_lib systemd
+
+    unit_write_schedule docs /r/rclonex daily true 2m
+
+    assert_contains "$(cat "$(__unit docs)")" $'OnFailure=rclonex-notify@%n.service\nConditionACPower=true\n'
+    assert_contains "$(cat "$RCLONEX_UNIT_DIR/rclonex-docs.timer")" $'Persistent=true\nRandomizedDelaySec=2m\n'
+
+    unit_write_schedule docs /r/rclonex daily false ""
+
+    assert_not_contains "$(cat "$(__unit docs)")" "ConditionACPower"
+    assert_not_contains "$(cat "$RCLONEX_UNIT_DIR/rclonex-docs.timer")" "RandomizedDelaySec"
+}
+
+test_write_schedule_unchanged_writes_and_reloads_nothing() {
+    local changed=""
+
+    use_lib systemd
+    unit_write_schedule docs /r/rclonex daily "" ""
+    : > "$MOCK_LOG"
+
+    unit_write_schedule docs /r/rclonex daily "" "" changed
+
+    assert_eq 0 "$changed"
+    assert_no_mock_calls systemctl
+    unit_schedule_matches docs /r/rclonex daily "" ""
+    run_cmd unit_schedule_matches docs /r/rclonex hourly "" ""
+    assert_status 1
+}
+
+test_write_schedule_never_touches_an_unmanaged_timer() {
+    use_lib systemd
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '[Timer]\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.timer"
+
+    run_cmd unit_write_schedule docs /r/rclonex daily "" ""
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "rclonex-docs.timer exists and is not managed by rclonex"
+    assert_eq "[Timer]" "$(cat "$RCLONEX_UNIT_DIR/rclonex-docs.timer")"
+}
+
+test_remove_timer_and_notify_template() {
+    use_lib systemd
+    unit_write_schedule docs /r/rclonex daily "" ""
+
+    unit_remove docs timer
+    unit_remove_notify
+
+    assert_no_file "$RCLONEX_UNIT_DIR/rclonex-docs.timer"
+    assert_no_file "$RCLONEX_UNIT_DIR/rclonex-notify@.service"
+    assert_file "$(__unit docs)"
+}
+
+test_timer_commands_take_the_suffix() {
+    use_lib systemd
+
+    unit_enable_now docs timer
+    unit_restart docs timer
+    unit_disable_now docs timer
+
+    assert_mock_log \
+        "systemctl --user enable --now rclonex-docs.timer" \
+        "systemctl --user restart rclonex-docs.timer" \
+        "systemctl --user disable --now rclonex-docs.timer"
+}
+
+test_timer_info_reads_times_and_result() {
+    local -A info=()
+
+    use_lib systemd
+    mock_reply systemctl.show 0 $'NextElapseUSecRealtime=Wed 2026-12-16 10:15:00 WIB\nLastTriggerUSec=Wed 2026-12-16 10:00:01 WIB\nActiveState=inactive\nResult=exit-code\n'
+
+    unit_timer_info docs info
+
+    assert_eq "Wed 2026-12-16 10:15:00 WIB" "${info[NEXT]}"
+    assert_eq "Wed 2026-12-16 10:00:01 WIB" "${info[LAST]}"
+    assert_eq "exit-code" "${info[RESULT]}"
+
+    mock_reply systemctl.show 0 $'NextElapseUSecRealtime=\nLastTriggerUSec=\nActiveState=activating\nResult=success\n'
+    unit_timer_info docs info
+    assert_eq "- - running" "${info[NEXT]} ${info[LAST]} ${info[RESULT]}"
+
+    mock_reply systemctl.show 0 $'LastTriggerUSec=\nActiveState=inactive\nResult=success\n'
+    unit_timer_info docs info
+    assert_eq "-" "${info[RESULT]}" "never ran"
+}
+
+test_systemd_version() {
+    local version=""
+
+    use_lib systemd
+    mock_reply systemctl 0 $'systemd 239 (239-58.el8)\n+PAM +AUDIT\n'
+
+    unit_systemd_version version
+    assert_eq 239 "$version"
+
+    mock_reply systemctl 0 ""
+    unit_systemd_version version
+    assert_eq "" "$version"
+}
+
 main() {
     harness_main
 }

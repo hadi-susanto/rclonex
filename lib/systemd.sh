@@ -174,12 +174,83 @@ __unit_content() {
         "WantedBy=default.target"
 }
 
+# Writes content to a unit file unless it already holds it: a new file is
+# linked into place (atomic, never overwrites), a managed one is replaced.
+# Sets changed_name to 1 when the file was written. No daemon-reload.
+# Returns 1 (logged) when an unmanaged file is in the way or writing fails.
+# shellcheck disable=SC2034 # file_changed_ref writes to the caller's variable
+__unit_write_file() {
+    local file="$1"
+    local content="$2"
+    local changed_name="$3"
+    local -n file_changed_ref="$changed_name"
+    local file_dir="${file%/*}"
+    local file_name="${file##*/}"
+    local file_tmp
+    local file_exists=0
+
+    file_changed_ref=0
+
+    if [[ -e "$file" || -L "$file" ]]; then
+        if ! unit_is_managed "$file" || [[ -L "$file" ]]; then
+            log_error "$file exists and is not managed by rclonex; not touching it"
+
+            return 1
+        fi
+
+        if [[ "$(< "$file")"$'\n' == "$content" ]]; then
+            return 0
+        fi
+
+        file_exists=1
+    fi
+
+    if ! mkdir -p -- "$file_dir"; then
+        log_error "Cannot create $file_dir"
+
+        return 1
+    fi
+
+    if ! file_tmp="$(mktemp "$file_dir/.$file_name.XXXXXX")"; then
+        log_error "Cannot create a temporary file in $file_dir"
+
+        return 1
+    fi
+
+    if ! printf '%s' "$content" > "$file_tmp" || ! chmod 0644 -- "$file_tmp"; then
+        rm -f -- "$file_tmp"
+        log_error "Cannot write $file_tmp"
+
+        return 1
+    fi
+
+    if (( file_exists )); then
+        if ! mv -f -- "$file_tmp" "$file"; then
+            rm -f -- "$file_tmp"
+            log_error "Cannot replace $file"
+
+            return 1
+        fi
+    else
+        if ! ln -- "$file_tmp" "$file" 2>/dev/null; then
+            rm -f -- "$file_tmp"
+            log_error "Cannot create $file (did it appear meanwhile?)"
+
+            return 1
+        fi
+
+        rm -f -- "$file_tmp"
+    fi
+
+    file_changed_ref=1
+}
+
 ##
 # unit_write <pair> <exec_name> [<changed_name>]
 #
-# Writes the pair's unit and reloads the user manager. A new unit is linked
-# into place (atomic, never overwrites); a changed managed unit is replaced;
-# an unchanged one is left alone without a reload.
+# Writes the pair's mount unit and reloads the user manager. A new unit is
+# linked into place (atomic, never overwrites); a changed managed unit is
+# replaced; an unchanged one is left alone without a reload.
 #
 # Parameters:
 #   pair            Pair ID.
@@ -196,11 +267,6 @@ unit_write() {
     local exec_name="$2"
     local changed_name="${3:-}"
     local write_dummy=0
-    local write_file
-    local write_dir
-    local write_tmp
-    local write_content
-    local write_exists=0
 
     if [[ -z "$changed_name" ]]; then
         changed_name="write_dummy"
@@ -208,82 +274,182 @@ unit_write() {
 
     local -n write_changed_ref="$changed_name"
 
-    write_changed_ref=0
-    write_file="$(unit_path "$pair")"
-    write_dir="${write_file%/*}"
-    write_content="$(__unit_content "$pair" "$exec_name")"$'\n'
+    __unit_write_file "$(unit_path "$pair")" "$(__unit_content "$pair" "$exec_name")"$'\n' "$changed_name" || return 1
 
-    if [[ -e "$write_file" || -L "$write_file" ]]; then
-        if ! unit_is_managed "$write_file" || [[ -L "$write_file" ]]; then
-            log_error "$write_file exists and is not managed by rclonex; not touching it"
+    if (( write_changed_ref )); then
+        unit_daemon_reload
+    fi
+}
 
-            return 1
-        fi
+# The schedule service of a pair (D70): a oneshot sync, skipped by
+# `schedule ready`, with a failure notice.
+__unit_schedule_service_content() {
+    local pair="$1"
+    local rclonex="$2"
+    local ac_power="$3"
+    local exec
 
-        if [[ "$(< "$write_file")"$'\n' == "$write_content" ]]; then
-            return 0
-        fi
+    exec="$(unit_escape_arg "$rclonex")"
 
-        write_exists=1
+    printf '%s\n' "$__UNIT_MARKER" "# Kind: schedule" "[Unit]" "Description=rclonex sync: $pair" \
+        "OnFailure=rclonex-notify@%n.service"
+
+    if [[ "$ac_power" == "true" ]]; then
+        printf '%s\n' "ConditionACPower=true"
     fi
 
-    if ! mkdir -p -- "$write_dir"; then
-        log_error "Cannot create $write_dir"
+    printf '%s\n' "" "[Service]" "Type=oneshot" \
+        "ExecCondition=$exec schedule ready $pair" \
+        "ExecStart=$exec sync $pair -y" \
+        "SuccessExitStatus=130 143"
+}
 
-        return 1
+# The timer of a pair's schedule (D70).
+__unit_schedule_timer_content() {
+    local pair="$1"
+    local calendar="$2"
+    local random_delay="$3"
+
+    printf '%s\n' "$__UNIT_MARKER" "# Kind: schedule" "[Unit]" "Description=rclonex schedule: $pair" \
+        "" "[Timer]" "OnCalendar=$calendar" "Persistent=true"
+
+    if [[ -n "$random_delay" ]]; then
+        printf '%s\n' "RandomizedDelaySec=$random_delay"
     fi
 
-    if ! write_tmp="$(mktemp "$write_dir/.rclonex-$pair.service.XXXXXX")"; then
-        log_error "Cannot create a temporary file in $write_dir"
+    printf '%s\n' "" "[Install]" "WantedBy=timers.target"
+}
 
-        return 1
-    fi
+# The shared failure notice template (D78); %i is the failed unit's name.
+__unit_notify_content() {
+    local rclonex="$1"
 
-    if ! printf '%s' "$write_content" > "$write_tmp" || ! chmod 0644 -- "$write_tmp"; then
-        rm -f -- "$write_tmp"
-        log_error "Cannot write $write_tmp"
-
-        return 1
-    fi
-
-    if (( write_exists )); then
-        if ! mv -f -- "$write_tmp" "$write_file"; then
-            rm -f -- "$write_tmp"
-            log_error "Cannot replace $write_file"
-
-            return 1
-        fi
-    else
-        if ! ln -- "$write_tmp" "$write_file" 2>/dev/null; then
-            rm -f -- "$write_tmp"
-            log_error "Cannot create $write_file (did it appear meanwhile?)"
-
-            return 1
-        fi
-
-        rm -f -- "$write_tmp"
-    fi
-
-    write_changed_ref=1
-    unit_daemon_reload
+    printf '%s\n' "$__UNIT_MARKER" "# Kind: notify" "[Unit]" "Description=rclonex failure notice: %i" \
+        "" "[Service]" "Type=oneshot" "ExecStart=$(unit_escape_arg "$rclonex") schedule notify %i"
 }
 
 ##
-# unit_remove <pair>
+# unit_notify_path
 #
-# Removes the pair's managed unit file and reloads the user manager.
+# Output:
+#   Prints the path of the failure notice template, rclonex-notify@.service.
+#
+unit_notify_path() {
+    printf '%s/rclonex-notify@.service\n' "$(unit_dir)"
+}
+
+##
+# unit_write_schedule <pair> <rclonex> <calendar> <ac_power> <random_delay> [changed_name]
+#
+# Writes a pair's schedule service and timer, and the failure notice
+# template, each only when its content changed; reloads the user manager
+# after any write (D70).
 #
 # Parameters:
-#   pair    Pair ID.
+#   pair            Pair ID.
+#   rclonex         Absolute path of the rclonex entrypoint.
+#   calendar        OnCalendar= expression.
+#   ac_power        SCHEDULE_AC_POWER value ("true" adds ConditionACPower).
+#   random_delay    SCHEDULE_RANDOM_DELAY value (empty for none).
+#   changed_name    Optional variable set to 1 when the service or the timer
+#                   was written, 0 otherwise.
+#
+# Returns:
+#   1 when an unmanaged file is in the way or writing fails (logged).
+#
+# shellcheck disable=SC2034 # schedule_changed_ref writes to the caller's variable
+unit_write_schedule() {
+    local pair="$1"
+    local rclonex="$2"
+    local calendar="$3"
+    local ac_power="$4"
+    local random_delay="$5"
+    local changed_name="${6:-}"
+    local schedule_dummy=0
+    local service_changed=0
+    local timer_changed=0
+    local notify_changed=0
+
+    if [[ -z "$changed_name" ]]; then
+        changed_name="schedule_dummy"
+    fi
+
+    local -n schedule_changed_ref="$changed_name"
+
+    schedule_changed_ref=0
+    __unit_write_file "$(unit_path "$pair")" "$(__unit_schedule_service_content "$pair" "$rclonex" "$ac_power")"$'\n' service_changed || return 1
+    __unit_write_file "$(unit_path "$pair" timer)" "$(__unit_schedule_timer_content "$pair" "$calendar" "$random_delay")"$'\n' timer_changed || return 1
+    __unit_write_file "$(unit_notify_path)" "$(__unit_notify_content "$rclonex")"$'\n' notify_changed || return 1
+
+    if (( service_changed || timer_changed )); then
+        schedule_changed_ref=1
+    fi
+
+    if (( service_changed || timer_changed || notify_changed )); then
+        unit_daemon_reload
+    fi
+}
+
+##
+# unit_schedule_matches <pair> <rclonex> <calendar> <ac_power> <random_delay>
+#
+# Tells whether a pair's schedule service and timer hold what
+# unit_write_schedule would write from these values (check, D81).
+#
+# Returns:
+#   1 when either file is missing or differs.
+#
+unit_schedule_matches() {
+    local pair="$1"
+    local rclonex="$2"
+    local calendar="$3"
+    local ac_power="$4"
+    local random_delay="$5"
+    local service
+    local timer
+
+    service="$(unit_path "$pair")"
+    timer="$(unit_path "$pair" timer)"
+
+    [[ -f "$service" && -f "$timer" ]] || return 1
+    [[ "$(< "$service")" == "$(__unit_schedule_service_content "$pair" "$rclonex" "$ac_power")" ]] || return 1
+    [[ "$(< "$timer")" == "$(__unit_schedule_timer_content "$pair" "$calendar" "$random_delay")" ]]
+}
+
+##
+# unit_remove <pair> [suffix]
+#
+# Removes one of the pair's managed unit files and reloads the user manager.
+#
+# Parameters:
+#   pair      Pair ID.
+#   suffix    service (default) or timer.
 #
 # Returns:
 #   1 when the unit is not managed by rclonex or cannot be removed (logged).
 #
 unit_remove() {
     local pair="$1"
-    local file
+    local suffix="${2:-service}"
 
-    file="$(unit_path "$pair")"
+    __unit_remove_file "$(unit_path "$pair" "$suffix")" || return 1
+}
+
+##
+# unit_remove_notify
+#
+# Removes the failure notice template when it exists and is managed.
+#
+# Returns:
+#   1 when it is not managed by rclonex or cannot be removed (logged).
+#
+unit_remove_notify() {
+    __unit_remove_file "$(unit_notify_path)" || return 1
+}
+
+# Removes a managed unit file, then reloads; a missing file is fine.
+__unit_remove_file() {
+    local file="$1"
 
     if [[ ! -e "$file" && ! -L "$file" ]]; then
         return 0
@@ -319,39 +485,54 @@ unit_daemon_reload() {
 }
 
 ##
-# unit_enable_now <pair>
+# unit_enable_now <pair> [suffix]
+#
+# Parameters:
+#   pair      Pair ID.
+#   suffix    service (default) or timer.
 #
 # Returns:
 #   systemctl's status when `enable --now` fails.
 #
 unit_enable_now() {
     local pair="$1"
+    local suffix="${2:-service}"
 
-    systemctl --user enable --now "$(unit_name "$pair")"
+    systemctl --user enable --now "$(unit_name "$pair" "$suffix")"
 }
 
 ##
-# unit_disable_now <pair>
+# unit_disable_now <pair> [suffix]
+#
+# Parameters:
+#   pair      Pair ID.
+#   suffix    service (default) or timer.
 #
 # Returns:
 #   systemctl's status when `disable --now` fails.
 #
 unit_disable_now() {
     local pair="$1"
+    local suffix="${2:-service}"
 
-    systemctl --user disable --now "$(unit_name "$pair")"
+    systemctl --user disable --now "$(unit_name "$pair" "$suffix")"
 }
 
 ##
-# unit_restart <pair>
+# unit_restart <pair> [suffix]
+#
+# Parameters:
+#   pair      Pair ID.
+#   suffix    service (default) or timer.
 #
 # Returns:
 #   systemctl's status when `restart` fails.
 #
 unit_restart() {
     local pair="$1"
+    local suffix="${2:-service}"
 
-    systemctl --user restart "$(unit_name "$pair")"
+    systemctl --user restart "$(unit_name "$pair" "$suffix")"
 }
 
 # Prints one word from `systemctl --user <query> <unit>`, or "-" when empty.
@@ -367,7 +548,7 @@ __unit_query() {
 }
 
 ##
-# unit_state <pair> <state_name>
+# unit_state <pair> <state_name> [suffix]
 #
 # Fills an associative array with ENABLED (the is-enabled word) and ACTIVE
 # (the is-active word). Both are "-" when the pair has no unit file.
@@ -375,41 +556,45 @@ __unit_query() {
 # Parameters:
 #   pair          Pair ID.
 #   state_name    Name of the associative array that receives the state.
+#   suffix        service (default) or timer.
 #
 # shellcheck disable=SC2034 # state_ref writes to the caller's array
 unit_state() {
     local pair="$1"
     local state_name="$2"
+    local suffix="${3:-service}"
     local -n state_ref="$state_name"
     local state_file
     local state_unit
 
     state_ref=([ENABLED]="-" [ACTIVE]="-")
-    state_file="$(unit_path "$pair")"
+    state_file="$(unit_path "$pair" "$suffix")"
 
     if [[ ! -e "$state_file" ]]; then
         return 0
     fi
 
-    state_unit="$(unit_name "$pair")"
+    state_unit="$(unit_name "$pair" "$suffix")"
     state_ref[ENABLED]="$(__unit_query is-enabled "$state_unit")"
     state_ref[ACTIVE]="$(__unit_query is-active "$state_unit")"
 }
 
 ##
-# unit_is_active <pair>
+# unit_is_active <pair> [suffix]
 #
 # Parameters:
-#   pair    Pair ID.
+#   pair      Pair ID.
+#   suffix    service (default) or timer.
 #
 # Returns:
 #   1 unless is-active prints active, activating, or reloading.
 #
 unit_is_active() {
     local pair="$1"
+    local suffix="${2:-service}"
     local state
 
-    state="$(__unit_query is-active "$(unit_name "$pair")")"
+    state="$(__unit_query is-active "$(unit_name "$pair" "$suffix")")"
 
     [[ "$state" == "active" || "$state" == "activating" || "$state" == "reloading" ]]
 }
@@ -587,6 +772,92 @@ unit_exec_path() {
 
     exec_value="${exec_value//%%/%}"
     exec_path_ref="${exec_value//\$\$/\$}"
+}
+
+##
+# unit_timer_info <pair> <info_name>
+#
+# Reads a schedule's run times and result (D82). Sets NEXT and LAST (the
+# timer's NextElapseUSecRealtime and LastTriggerUSec, as systemd prints
+# them) and RESULT ("running" while the service is activating, else its
+# Result). Each is "-" when empty or the manager cannot be asked.
+#
+# Parameters:
+#   pair         Pair ID.
+#   info_name    Name of the associative array that receives the keys.
+#
+# shellcheck disable=SC2034 # timer_info_ref writes to the caller's array
+unit_timer_info() {
+    local pair="$1"
+    local info_name="$2"
+    local -n timer_info_ref="$info_name"
+    local line
+    local key
+    local value
+    local service_active=""
+    local service_result=""
+
+    timer_info_ref=([NEXT]="-" [LAST]="-" [RESULT]="-")
+
+    while IFS= read -r line; do
+        key="${line%%=*}"
+        value="${line#*=}"
+
+        case "$key" in
+            NextElapseUSecRealtime)
+                timer_info_ref[NEXT]="${value:--}"
+                ;;
+
+            LastTriggerUSec)
+                timer_info_ref[LAST]="${value:--}"
+                ;;
+        esac
+    done < <(systemctl --user show "$(unit_name "$pair" timer)" -p NextElapseUSecRealtime -p LastTriggerUSec 2>/dev/null || true)
+
+    while IFS= read -r line; do
+        key="${line%%=*}"
+        value="${line#*=}"
+
+        case "$key" in
+            ActiveState)
+                service_active="$value"
+                ;;
+
+            Result)
+                service_result="$value"
+                ;;
+        esac
+    done < <(systemctl --user show "$(unit_name "$pair")" -p ActiveState -p Result 2>/dev/null || true)
+
+    if [[ "$service_active" == "activating" ]]; then
+        timer_info_ref[RESULT]="running"
+    elif [[ "${timer_info_ref[LAST]}" != "-" && -n "$service_result" ]]; then
+        timer_info_ref[RESULT]="$service_result"
+    fi
+}
+
+##
+# unit_systemd_version <result_name>
+#
+# Reads systemd's version number from `systemctl --version` ("systemd 255
+# (...)").
+#
+# Parameters:
+#   result_name    Name of the variable that receives the number (empty
+#                  when it cannot be read).
+#
+# shellcheck disable=SC2034 # version_ref writes to the caller's variable
+unit_systemd_version() {
+    local result_name="$1"
+    local -n version_ref="$result_name"
+    local first_line=""
+
+    version_ref=""
+    first_line="$(systemctl --version 2>/dev/null | head -n 1)" || true
+
+    if [[ "$first_line" =~ ^systemd\ ([0-9]+) ]]; then
+        version_ref="${BASH_REMATCH[1]}"
+    fi
 }
 
 ##
