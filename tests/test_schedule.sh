@@ -564,6 +564,44 @@ test_notify_without_notify_send_logs_and_succeeds() {
     assert_status 0
 }
 
+# --- status ----------------------------------------------------------------
+
+test_status_without_schedules() {
+    __pair docs copy-push
+
+    rclonex_run schedule status
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "No rclonex schedules (see 'rclonex schedule enable')"
+}
+
+test_status_porcelain_lists_schedules_only() {
+    __env
+    __enabled docs copy-push 15m
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n# Kind: mount\n' > "$(__service photos)"
+    mock_reply systemctl.is-enabled 0 $'enabled\n'
+    mock_reply systemctl.show 0 $'NextElapseUSecRealtime=Wed 2026-12-16 10:15:00 WIB\nLastTriggerUSec=Wed 2026-12-16 10:00:01 WIB\nActiveState=inactive\nResult=success\n'
+
+    rclonex_run schedule status --porcelain
+
+    assert_status 0
+    assert_eq $'docs\tenabled\tWed 2026-12-16 10:15:00 WIB\tWed 2026-12-16 10:00:01 WIB\tsuccess\t15m\tok\tyes' "$RUN_STDOUT"
+}
+
+test_status_table_and_orphan() {
+    __env
+    __enabled docs copy-push 15m
+    rm -f "$RCLONEX_CONFIG_DIR/pairs.d/docs.conf"
+
+    rclonex_run schedule status docs
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "PAIR"
+    assert_contains "$RUN_STDOUT" "NEXT RUN"
+    assert_contains "$RUN_STDOUT" "orphan"
+}
+
 main() {
     harness_main
 }
