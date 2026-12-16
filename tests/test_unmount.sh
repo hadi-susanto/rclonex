@@ -79,8 +79,15 @@ test_help_forms() {
     assert_contains "$RUN_STDOUT" "Usage: rclonex unmount <pair>"
 }
 
+# __unit_file <pair> [kind]: a managed unit file, of a kind when given.
+__unit_file() {
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n%s' "${2:+# Kind: $2$'\n'}" > "$RCLONEX_UNIT_DIR/rclonex-$1.service"
+}
+
 test_active_service_is_refused() {
     __pair photos
+    __unit_file photos
     mock_reply mountpoint 0
     mock_reply systemctl.is-active 0 $'active\n'
 
@@ -89,6 +96,19 @@ test_active_service_is_refused() {
     assert_status 1
     assert_contains "$RUN_STDERR" "use 'rclonex service disable|restart photos'"
     assert_no_mock_calls fusermount3
+}
+
+test_an_active_schedule_unit_is_not_a_mount_service() {
+    __pair photos
+    __unit_file photos schedule
+    mock_reply mountpoint 0
+    mock_reply systemctl.is-active 0 $'activating\n'
+
+    rclonex_run unmount photos
+
+    assert_status 0
+    assert_not_contains "$RUN_STDERR" "mounted by its service"
+    assert_contains "$(mock_calls fusermount3)" "-u"
 }
 
 test_stale_mount_is_cleared_lazily_when_busy() {

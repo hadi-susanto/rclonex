@@ -120,7 +120,7 @@ __status() {
             files=("$file")
         fi
     else
-        unit_list_files files
+        unit_list_files files mount
     fi
 
     if (( ${#files[@]} == 0 )); then

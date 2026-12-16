@@ -287,7 +287,7 @@ __warn_active_services() {
     pair_list pairs
 
     for pair in "${pairs[@]}"; do
-        if unit_is_active "$pair"; then
+        if unit_mount_active "$pair"; then
             active+=("$pair")
         fi
     done
@@ -465,7 +465,7 @@ main() {
 
     __warn_kind_change "$pair" "${current[SYNC_MODE]:-}" "$new_mode" "${#pair_args[@]}"
 
-    if unit_is_active "$pair"; then
+    if unit_mount_active "$pair"; then
         log_warn "[$pair] its service is running; run 'rclonex service restart $pair' to apply the change"
     fi
 

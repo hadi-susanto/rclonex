@@ -46,6 +46,7 @@ test_write_new_unit_matches_template_and_reloads() {
 
     assert_eq 1 "$changed"
     assert_eq '# Managed by rclonex
+# Kind: mount
 [Unit]
 Description=rclonex mount: docs
 
@@ -184,6 +185,71 @@ test_list_files_and_pair_name() {
 
     assert_eq "$(__unit a) $(__unit b)" "${files[*]}"
     assert_eq a "$(unit_pair_name "$(__unit a)")"
+}
+
+test_name_and_path_take_a_suffix() {
+    use_lib systemd
+
+    assert_eq "rclonex-docs.timer" "$(unit_name docs timer)"
+    assert_eq "$RCLONEX_UNIT_DIR/rclonex-docs.timer" "$(unit_path docs timer)"
+    assert_eq "docs" "$(unit_pair_name "$RCLONEX_UNIT_DIR/rclonex-docs.timer")"
+}
+
+test_kind_reads_the_second_line_and_defaults_to_mount() {
+    use_lib systemd
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$(__unit a)"
+    printf '# Managed by rclonex\n# Kind: notify\n' > "$(__unit b)"
+    printf '# Managed by rclonex\n# Kind: mount\n' > "$(__unit c)"
+    printf '# Managed by rclonex\n[Unit]\n' > "$(__unit d)"
+
+    assert_eq schedule "$(unit_kind "$(__unit a)")"
+    assert_eq notify "$(unit_kind "$(__unit b)")"
+    assert_eq mount "$(unit_kind "$(__unit c)")"
+    assert_eq mount "$(unit_kind "$(__unit d)")"
+    assert_eq mount "$(unit_kind "$(__unit missing)")"
+}
+
+test_list_files_filters_kinds_and_skips_templates() {
+    local -a files=()
+
+    use_lib systemd
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    printf '# Managed by rclonex\n# Kind: mount\n' > "$(__unit photos)"
+    printf '# Managed by rclonex\n' > "$(__unit old)"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$(__unit docs)"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.timer"
+    printf '# Managed by rclonex\n# Kind: notify\n' > "$RCLONEX_UNIT_DIR/rclonex-notify@.service"
+
+    unit_list_files files
+    assert_eq "$(__unit docs) $(__unit old) $(__unit photos)" "${files[*]}"
+
+    unit_list_files files mount
+    assert_eq "$(__unit old) $(__unit photos)" "${files[*]}"
+
+    unit_list_files files schedule
+    assert_eq "$RCLONEX_UNIT_DIR/rclonex-docs.timer" "${files[*]}"
+}
+
+test_mount_active_needs_an_active_mount_unit() {
+    use_lib systemd
+    mkdir -p "$RCLONEX_UNIT_DIR"
+    mock_reply systemctl.is-active 0 $'active\n'
+
+    run_cmd unit_mount_active docs
+    assert_status 1
+
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$(__unit docs)"
+    run_cmd unit_mount_active docs
+    assert_status 1
+
+    printf '# Managed by rclonex\n' > "$(__unit docs)"
+    run_cmd unit_mount_active docs
+    assert_status 0
+
+    mock_reply systemctl.is-active 3 $'inactive\n'
+    run_cmd unit_mount_active docs
+    assert_status 1
 }
 
 # shellcheck disable=SC2016,SC2034 # literal $; argv is read by name

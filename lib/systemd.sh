@@ -29,33 +29,72 @@ unit_dir() {
 }
 
 ##
-# unit_name <pair>
+# unit_name <pair> [suffix]
 #
 # Parameters:
-#   pair    Pair ID.
+#   pair      Pair ID.
+#   suffix    service (default) or timer.
 #
 # Output:
-#   Prints rclonex-<pair>.service.
+#   Prints rclonex-<pair>.<suffix>.
 #
 unit_name() {
     local pair="$1"
+    local suffix="${2:-service}"
 
-    printf 'rclonex-%s.service\n' "$pair"
+    printf 'rclonex-%s.%s\n' "$pair" "$suffix"
 }
 
 ##
-# unit_path <pair>
+# unit_path <pair> [suffix]
 #
 # Parameters:
-#   pair    Pair ID.
+#   pair      Pair ID.
+#   suffix    service (default) or timer.
 #
 # Output:
 #   Prints the full path of the pair's unit file.
 #
 unit_path() {
     local pair="$1"
+    local suffix="${2:-service}"
 
-    printf '%s/rclonex-%s.service\n' "$(unit_dir)" "$pair"
+    printf '%s/rclonex-%s.%s\n' "$(unit_dir)" "$pair" "$suffix"
+}
+
+##
+# unit_kind <file>
+#
+# Reads the kind line that follows the marker (D70). Units written before
+# kinds existed have none and are mount units.
+#
+# Parameters:
+#   file    Unit file.
+#
+# Output:
+#   Prints mount, schedule, or notify.
+#
+unit_kind() {
+    local file="$1"
+    local kind_line=""
+
+    if [[ -f "$file" ]]; then
+        { IFS= read -r kind_line && IFS= read -r kind_line; } < "$file" || true
+    fi
+
+    case "$kind_line" in
+        "# Kind: schedule")
+            printf 'schedule\n'
+            ;;
+
+        "# Kind: notify")
+            printf 'notify\n'
+            ;;
+
+        *)
+            printf 'mount\n'
+            ;;
+    esac
 }
 
 ##
@@ -121,6 +160,7 @@ __unit_content() {
 
     printf '%s\n' \
         "$__UNIT_MARKER" \
+        "# Kind: mount" \
         "[Unit]" \
         "Description=rclonex mount: $pair" \
         "" \
@@ -375,6 +415,31 @@ unit_is_active() {
 }
 
 ##
+# unit_mount_active <pair>
+#
+# Tells whether the pair's mount service is running: its unit is a mount
+# unit and is active. A schedule service is active only while a scheduled
+# sync runs, so it never counts (G3).
+#
+# Parameters:
+#   pair    Pair ID.
+#
+# Returns:
+#   1 when the pair has no mount unit or it is not active.
+#
+unit_mount_active() {
+    local pair="$1"
+    local file
+
+    file="$(unit_path "$pair")"
+
+    [[ -f "$file" ]] || return 1
+    [[ "$(unit_kind "$file")" == "mount" ]] || return 1
+
+    unit_is_active "$pair"
+}
+
+##
 # unit_is_self <pair>
 #
 # Checks whether this process runs inside the pair's own unit (D11): a line
@@ -407,26 +472,43 @@ unit_is_self() {
 }
 
 ##
-# unit_list_files <files_name>
+# unit_list_files <files_name> [kind]
+#
+# Lists the pairs' unit files. Names with "@" (templates such as
+# rclonex-notify@.service) are skipped: pair IDs never contain one.
 #
 # Parameters:
-#   files_name    Name of the indexed array that receives the sorted paths
-#                 of rclonex-*.service in unit_dir.
+#   files_name    Name of the indexed array that receives the sorted paths.
+#   kind          Optional: mount (rclonex-*.service of that kind) or
+#                 schedule (the rclonex-*.timer files). Without it, every
+#                 rclonex-*.service.
 #
 # shellcheck disable=SC2034 # list_files_ref writes to the caller's array
 unit_list_files() {
     local files_name="$1"
+    local kind="${2:-}"
     local -n list_files_ref="$files_name"
     local list_dir
     local list_file
+    local list_suffix="service"
 
     list_files_ref=()
     list_dir="$(unit_dir)"
 
-    for list_file in "$list_dir"/rclonex-*.service; do
-        if [[ -e "$list_file" || -L "$list_file" ]]; then
-            list_files_ref+=("$list_file")
+    if [[ "$kind" == "schedule" ]]; then
+        list_suffix="timer"
+    fi
+
+    for list_file in "$list_dir"/rclonex-*."$list_suffix"; do
+        if [[ ! -e "$list_file" && ! -L "$list_file" ]] || [[ "${list_file##*/}" == *@* ]]; then
+            continue
         fi
+
+        if [[ "$kind" == "mount" && "$(unit_kind "$list_file")" != "mount" ]]; then
+            continue
+        fi
+
+        list_files_ref+=("$list_file")
     done
 }
 
@@ -437,14 +519,15 @@ unit_list_files() {
 #   file    Unit file path.
 #
 # Output:
-#   Prints the pair ID from rclonex-<pair>.service.
+#   Prints the pair ID from rclonex-<pair>.service or rclonex-<pair>.timer.
 #
 unit_pair_name() {
     local file="$1"
     local name="${file##*/}"
 
     name="${name#rclonex-}"
-    printf '%s\n' "${name%.service}"
+    name="${name%.service}"
+    printf '%s\n' "${name%.timer}"
 }
 
 ##

@@ -25,6 +25,7 @@ __env() {
 __expected_unit() {
     printf '%s\n' \
         "# Managed by rclonex" \
+        "# Kind: mount" \
         "[Unit]" \
         "Description=rclonex mount: $1" \
         "" \
