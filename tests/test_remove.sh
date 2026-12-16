@@ -113,6 +113,7 @@ test_refused_while_a_schedule_exists() {
     __pair docs
     mkdir -p "$RCLONEX_UNIT_DIR"
     printf '# Managed by rclonex\n# Kind: schedule\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.timer"
+    printf '# Managed by rclonex\n# Kind: schedule\n' > "$RCLONEX_UNIT_DIR/rclonex-docs.service"
 
     rclonex_run remove docs -y
 
