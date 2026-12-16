@@ -156,7 +156,7 @@ test_rclone_arg_in_global_config_fails() {
 
     assert_status 1
     assert_contains "$RUN_STDOUT" "FAIL  rclonex.conf is invalid"
-    assert_contains "$RUN_STDERR" "rclonex.conf:1: RCLONE_ARG is only allowed in pair files"
+    assert_contains "$RUN_STDERR" "rclonex.conf:1: RCLONE_ARG is not allowed here"
 }
 
 test_valid_global_config_is_ok() {

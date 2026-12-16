@@ -1264,7 +1264,8 @@ __pair_trim_slashes() {
 # values_name with the unquoted values of the keys listed in the indexed
 # array allowed_name. With args_name, RCLONE_ARG lines may repeat and are
 # appended to that indexed array in file order; without it they are errors
-# (rclonex.conf, D59). Logs every problem as file:line before returning 1.
+# (rclonex.conf, D59). Any other key is "not allowed here" with the list of
+# allowed keys. Logs every problem as file:line before returning 1.
 # shellcheck disable=SC2034 # parse_values_ref and parse_args_ref write to the caller's arrays
 __pair_parse_file() {
     local file="$1"
@@ -1283,6 +1284,7 @@ __pair_parse_file() {
     local parse_failed=0
     local parse_where
     local parse_allowed_key
+    local parse_allowed_list
     local line_pattern='^([A-Z][A-Z0-9_]*)=(.*)$'
     local double_pattern='^"([^"]*)"$'
     local single_pattern="^'([^']*)'$"
@@ -1292,6 +1294,13 @@ __pair_parse_file() {
     for parse_allowed_key in "${parse_allowed_ref[@]}"; do
         parse_allowed[$parse_allowed_key]=1
     done
+
+    parse_allowed_list="${parse_allowed_ref[*]}"
+
+    if [[ -n "$args_name" ]]; then
+        parse_allowed[$PAIR_ARG_KEY]=1
+        parse_allowed_list+=" $PAIR_ARG_KEY"
+    fi
 
     if [[ ! -r "$file" ]]; then
         log_error "$file: cannot read file"
@@ -1323,20 +1332,8 @@ __pair_parse_file() {
         parse_raw="${BASH_REMATCH[2]}"
         parse_raw="${parse_raw%"${parse_raw##*[![:space:]]}"}"
 
-        if [[ "$parse_key" == "$PAIR_ARG_KEY" && -z "$args_name" ]]; then
-            log_error "$parse_where: $PAIR_ARG_KEY is only allowed in pair files"
-            parse_failed=1
-            continue
-        fi
-
-        if [[ -z "${parse_allowed[$parse_key]:-}" && " ${PAIR_SCHEDULE_KEYS[*]} " == *" $parse_key "* ]]; then
-            log_error "$parse_where: $parse_key is only allowed in pair files"
-            parse_failed=1
-            continue
-        fi
-
-        if [[ "$parse_key" != "$PAIR_ARG_KEY" && -z "${parse_allowed[$parse_key]:-}" ]]; then
-            log_error "$parse_where: unknown key $parse_key"
+        if [[ -z "${parse_allowed[$parse_key]:-}" ]]; then
+            log_error "$parse_where: $parse_key is not allowed here (allowed: $parse_allowed_list)"
             parse_failed=1
             continue
         fi

@@ -131,7 +131,8 @@ ${XDG_CONFIG_HOME:-$HOME/.config}/rclonex/
   `KEY=value`, `KEY="value"`, or `KEY='value'`, one per line. Blank lines and
   full-line `#` comments are allowed. There is no escape processing and no
   variable expansion, except that a leading `~/` or `$HOME/` in path values
-  becomes `$HOME/`. An unknown key, a duplicate key, or a malformed line is an
+  becomes `$HOME/`. A key not allowed in that file ("not allowed here",
+  listing the allowed keys), a duplicate key, or a malformed line is an
   error reported as `file:line`.
 - Pair keys:
 

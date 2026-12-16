@@ -197,7 +197,7 @@ test_global_file_rejects_pair_only_keys() {
     run_cmd pair_load docs config
 
     assert_status 1
-    assert_contains "$RUN_STDERR" "rclonex.conf:1: unknown key REMOTE"
+    assert_contains "$RUN_STDERR" "rclonex.conf:1: REMOTE is not allowed here (allowed: FILTER_FROM MOUNT_CACHE_MODE"
 }
 
 test_home_prefixes_are_expanded_in_path_keys_only() {
@@ -250,7 +250,8 @@ test_every_parse_error_is_reported_with_file_and_line() {
     assert_status 1
     assert_contains "$RUN_STDERR" "$file:2: malformed line"
     assert_contains "$RUN_STDERR" "$file:3: whitespace after ="
-    assert_contains "$RUN_STDERR" "$file:4: unknown key BOGUS"
+    assert_contains "$RUN_STDERR" "$file:4: BOGUS is not allowed here (allowed: REMOTE LOCAL"
+    assert_contains "$RUN_STDERR" "MOUNT_CACHE_MAX_AGE RCLONE_ARG)"
     assert_contains "$RUN_STDERR" "$file:5: duplicate key REMOTE"
     assert_contains "$RUN_STDERR" "$file:6: SYNC_MODE has an unterminated"
     assert_contains "$RUN_STDERR" "$file:7: malformed line"
@@ -415,7 +416,7 @@ test_vol_name_is_a_pair_key_but_not_a_global_one() {
     run_cmd pair_global_valid
 
     assert_status 1
-    assert_contains "$RUN_STDERR" "unknown key MOUNT_VOL_NAME"
+    assert_contains "$RUN_STDERR" "MOUNT_VOL_NAME is not allowed here"
 }
 
 test_defaults_are_built_in_then_global() {
@@ -690,11 +691,11 @@ test_rclone_arg_in_rclonex_conf_is_refused() {
 
     run_cmd pair_load docs config
     assert_status 1
-    assert_contains "$RUN_STDERR" "rclonex.conf:2: RCLONE_ARG is only allowed in pair files"
+    assert_contains "$RUN_STDERR" "rclonex.conf:2: RCLONE_ARG is not allowed here"
 
     run_cmd pair_global_valid
     assert_status 1
-    assert_contains "$RUN_STDERR" "rclonex.conf:2: RCLONE_ARG is only allowed in pair files"
+    assert_contains "$RUN_STDERR" "rclonex.conf:2: RCLONE_ARG is not allowed here"
 }
 
 # shellcheck disable=SC2034 # the arrays are read by name
@@ -711,7 +712,7 @@ test_read_values_returns_rclone_args_only_when_asked() {
 
     run_cmd pair_read_values "$SANDBOX/p.conf" values PAIR_KEYS
     assert_status 1
-    assert_contains "$RUN_STDERR" "p.conf:2: RCLONE_ARG is only allowed in pair files"
+    assert_contains "$RUN_STDERR" "p.conf:2: RCLONE_ARG is not allowed here"
 }
 
 # shellcheck disable=SC2034 # the arrays are read by name
@@ -780,7 +781,7 @@ test_schedule_keys_are_refused_in_rclonex_conf() {
     run_cmd pair_defaults values sources
 
     assert_status 1
-    assert_contains "$RUN_STDERR" "SCHEDULE is only allowed in pair files"
+    assert_contains "$RUN_STDERR" "SCHEDULE is not allowed here"
 }
 
 # --- pair_require_kind -----------------------------------------------------

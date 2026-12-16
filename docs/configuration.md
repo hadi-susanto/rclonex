@@ -31,8 +31,9 @@ SYNC_MODE="bisync"
 - Files are read as data, never run as shell code. There is no escape
   processing and no variable expansion, except that a leading `~/` or
   `$HOME/` in a path becomes your home directory.
-- An unknown key, a duplicate key, or a malformed line is an error, reported
-  as `file:line`. Only `RCLONE_ARG` may repeat.
+- A key the file does not allow (the error lists the ones it does), a
+  duplicate key, or a malformed line is an error, reported as `file:line`.
+  Only `RCLONE_ARG` may repeat.
 
 ## Keys
 
