@@ -17,6 +17,7 @@ and `130`/`143` when `sync` is interrupted.
 | [`service`](#service) | Runs a mount pair permanently as a systemd user service |
 | [`schedule`](#schedule) | Syncs a sync pair on a timer |
 | [`check`](#check) | Read-only health check |
+| [`log`](#log) | Shows what a pair's service or schedule logged |
 
 Pair files and their keys are described in
 [Configuration](configuration.md).
@@ -240,3 +241,49 @@ manager's `PATH` and `RCLONE_CONFIG`. For schedules it checks `SCHEDULE`,
 units that differ from the pair file, orphan schedules, systemd 243 or
 newer, `systemd-analyze`, and `notify-send`. Run it after editing a file by hand.
 It exits 1 when any check fails.
+
+## log
+
+```bash
+rclonex log documents
+rclonex log documents --last
+rclonex log photos -f
+rclonex log documents --since today
+rclonex log documents -- -o cat --no-pager
+```
+
+Shows what a pair's systemd units logged: a mount pair's service, or a sync
+pair's scheduled runs and its timer. It runs `journalctl --user -u
+rclonex-<pair>.service -u rclonex-<pair>.timer` and ends as that process, so
+the pager, `-f`, and the exit status are journalctl's. Runs you start in a
+terminal (`rclonex sync`, `rclonex mount`) are not in the journal; their
+output is the terminal's.
+
+| Option | Does |
+|---|---|
+| `-n`, `--lines N` | The last N lines (default 100), or `all` |
+| `-f`, `--follow` | Keeps printing new lines |
+| `--since T` | Starts at T, any journalctl time (`today`, `-1h`, `"2026-12-16 08:00"`) |
+| `--last` | Only the latest run of the service |
+| `-- ARGS...` | Passed to journalctl unchanged, last (`-- --until 10:00`, `-- -o cat`) |
+
+- **`--last`** shows the latest run of `rclonex-<pair>.service`: every line
+  with that run's invocation ID, without the timer lines. A run the
+  schedule skipped (remote unreachable, pair busy) counts as a run, so
+  `--last` may show only that skip; plain `rclonex log <pair>` shows the
+  runs before it. For a running mount service the latest run is the
+  current one, possibly days of lines: add `-n 50` or `--since`. With
+  `-f`, a run that starts later is not followed. When the run cannot be
+  identified, it warns and shows the recent lines instead.
+- **No pair needed.** The journal keeps lines after `service disable`,
+  `schedule disable`, and `remove`, so `log` only checks that the pair ID
+  is valid. When there is neither a pair file nor a unit, it says so
+  (check the spelling) and shows what the journal has.
+- **What gets logged.** rclonex logs each run's command and result; rclone
+  itself logs only notices and errors. Add `RCLONE_ARG="--verbose"` to the
+  pair file to see what it transfers (see
+  [advanced features](advanced-features.md#extra-flags-on-every-run-rclone_arg)).
+- How long lines are kept is the system journal's setting, not rclonex's.
+
+Exits with journalctl's status, 1 when journalctl is missing or `--last`
+cannot read the journal, and 2 on a usage error.

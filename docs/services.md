@@ -38,7 +38,10 @@ files are open in the mount.
 - **Extra rclone flags:** a service gets no flags from the command line. Put
   them in the pair file as `RCLONE_ARG` lines; see
   [advanced features](advanced-features.md#extra-flags-on-every-run-rclone_arg).
-- **Logs:** `journalctl --user -u rclonex-<pair>`.
+- **Logs:** `rclonex log <pair>` (add `-f` to follow, `--last` for the
+  current run); see [commands](commands.md#log). rclone logs only notices
+  and errors unless the pair file has `RCLONE_ARG="--verbose"`, which also
+  logs every upload and cache cleanup: more lines, no harm.
 - **Ownership:** rclonex only changes unit files whose first line is
   `# Managed by rclonex`. The second line names the kind (`# Kind: mount`
   for a service, `schedule` or `notify` for schedules); a unit without it

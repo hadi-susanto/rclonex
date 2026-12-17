@@ -129,7 +129,7 @@ rclonex service enable photos
 | Page | Covers |
 |---|---|
 | [Configuration](docs/configuration.md) | Pair files, their keys, sync pairs and mount pairs, `rclonex.conf` defaults, environment variables |
-| [Commands](docs/commands.md) | Every command and its options: `list`, `add`, `edit`, `remove`, `sync`, `mount`, `unmount`, `service`, `schedule`, `check` |
+| [Commands](docs/commands.md) | Every command and its options: `list`, `add`, `edit`, `remove`, `sync`, `mount`, `unmount`, `service`, `schedule`, `check`, `log` |
 | [Services](docs/services.md) | Running a mount pair permanently as a systemd user service |
 | [Schedules](docs/schedule.md) | Syncing a sync pair on a timer (systemd user timers), `SCHEDULE` values, failures |
 | [Advanced features](docs/advanced-features.md) | Passing rclone flags with `--` and `RCLONE_ARG` |

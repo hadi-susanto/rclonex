@@ -80,9 +80,11 @@ Every test gets a fresh sandbox (`$SANDBOX`), created before it starts:
   prompt wider than the line).
 - `$SANDBOX/bin` first on `PATH`, linking `tests/mocks/mock` as `rclone`,
   `systemctl`, `fusermount3`, `fusermount`, `loginctl`, `mountpoint`,
-  `systemd-analyze`, and `notify-send`. `mountpoint` answers 1 (not
-  mounted) unless a test changes it. `systemd-analyze` prints nothing by
-  default, so a calendar expression is accepted as written.
+  `systemd-analyze`, `notify-send`, and `journalctl`. `mountpoint` answers
+  1 (not mounted) unless a test changes it. `systemd-analyze` prints
+  nothing by default, so a calendar expression is accepted as written.
+  `journalctl` prints nothing, so `log --last` finds no runs unless a test
+  sets the reply of `journalctl.rclonex-<pair>.service`.
 - `RCLONEX_MOUNTINFO_FILE=$SANDBOX/mountinfo`, an empty mount table, so a
   real stale mount never leaks in. `mock_stale_mount <dir>` adds a line that
   makes `dir` look stale (listed, while `mountpoint` fails).

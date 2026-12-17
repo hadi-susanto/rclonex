@@ -18,7 +18,7 @@ RCLONEX_REPO_DIR="$(cd -- "$RCLONEX_TESTS_DIR/.." && pwd -P)"
 readonly RCLONEX_TESTS_DIR RCLONEX_REPO_DIR
 
 # Executables replaced by tests/mocks/mock in every sandbox.
-readonly -a HARNESS_MOCKS=(rclone systemctl fusermount3 fusermount loginctl mountpoint systemd-analyze notify-send)
+readonly -a HARNESS_MOCKS=(rclone systemctl fusermount3 fusermount loginctl mountpoint systemd-analyze notify-send journalctl)
 
 # Results of the last run_cmd call.
 RUN_STDOUT=""

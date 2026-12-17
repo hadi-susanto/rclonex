@@ -9,6 +9,8 @@ set -euo pipefail
 
 # shellcheck source=lib/log.sh
 source "$RCLONEX_LIB/log.sh"
+# shellcheck source=lib/pairs.sh
+source "$RCLONEX_LIB/pairs.sh"
 
 # shellcheck disable=SC2034 # namerefs write to the caller's arrays
 __parse_args() {
@@ -72,6 +74,11 @@ __notify() {
     pair="${pair%.service}"
     title="rclonex: sync of $pair failed"
     body="See: journalctl --user -u $unit"
+
+    # D91: point to rclonex log when the unit is a pair's.
+    if [[ "$unit" == "rclonex-$pair.service" ]] && pair_valid_id "$pair"; then
+        body="See: rclonex log $pair --last"
+    fi
 
     if command -v notify-send > /dev/null 2>&1 \
         && notify-send --app-name=rclonex "$title" "$body" > /dev/null 2>&1; then
