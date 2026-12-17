@@ -14,6 +14,11 @@ set -euo pipefail
 # Every call also writes the mock's PID to $MOCK_STATE/<name>.pid. After
 # replying, each "<key> <status>" line of <reply base>.then rewrites
 # $MOCK_STATE/<key>.status (for example, rclone.mount then "mountpoint 0").
+#
+# When <reply base>.sleep holds a number of seconds, the mock first creates
+# <reply base>.started and waits that long, like a long rclone run. SIGINT
+# or SIGTERM during the wait appends INT or TERM to $MOCK_STATE/<name>.signals
+# and exits 130 or 143, the way rclone does.
 
 __first_word() {
     local arg
@@ -61,7 +66,7 @@ __state_base() {
     word="$(__first_word "$@")"
     base="$state_dir/$name.$word"
 
-    if [[ -n "$word" ]] && [[ -e "$base.status" || -e "$base.out" || -e "$base.err" ]]; then
+    if [[ -n "$word" ]] && [[ -e "$base.status" || -e "$base.out" || -e "$base.err" || -e "$base.sleep" ]]; then
         printf '%s' "$base"
 
         return 0
@@ -87,6 +92,38 @@ __apply_then() {
     done < "$base.then"
 }
 
+__sleep_pid=""
+
+# Records a signal received while sleeping and stops the sleep.
+__on_signal() {
+    local name="$1"
+    local signal="$2"
+
+    printf '%s\n' "$signal" >> "$MOCK_STATE/$name.signals"
+
+    if [[ -n "$__sleep_pid" ]]; then
+        kill "$__sleep_pid" 2>/dev/null || true
+    fi
+}
+
+# Waits <base>.sleep seconds; the traps end the mock on SIGINT or SIGTERM.
+__sleep_reply() {
+    local name="$1"
+    local base="$2"
+    local seconds
+
+    read -r seconds < "$base.sleep" || true
+    # shellcheck disable=SC2064 # name is fixed for this call
+    trap "__on_signal '$name' INT; exit 130" INT
+    # shellcheck disable=SC2064 # name is fixed for this call
+    trap "__on_signal '$name' TERM; exit 143" TERM
+    : > "$base.started"
+    sleep "$seconds" &
+    __sleep_pid=$!
+    wait "$__sleep_pid" || true
+    trap - INT TERM
+}
+
 main() {
     local name="${0##*/}"
     local base
@@ -102,6 +139,10 @@ main() {
 
     if [[ -z "$base" ]]; then
         return 0
+    fi
+
+    if [[ -f "$base.sleep" ]]; then
+        __sleep_reply "$name" "$base"
     fi
 
     if [[ -f "$base.out" ]]; then

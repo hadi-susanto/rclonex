@@ -115,6 +115,13 @@ can check that a command `exec`ed into the mock. `mock_then <key> <other key>
 `<other key>` gets the new status (for example, `mock_then rclone.mount
 mountpoint 0` makes the directory look mounted after `rclone mount`).
 
+`mock_sleep <key> <seconds>` makes a reply wait first, like a long rclone
+run. The mock creates `$MOCK_STATE/<key>.started` when the wait begins
+(poll for it before sending a signal), and on SIGINT or SIGTERM appends
+`INT` or `TERM` to `$MOCK_STATE/<name>.signals` and exits 130 or 143.
+`test_sync.sh` starts `rclonex sync` as its own process group (`set -m`)
+to send signals the way a terminal or `kill` does.
+
 Assert on calls with `assert_mock_log <line>...` (the exact full log, in
 order), `assert_no_mock_calls [name]`, or `mock_calls <name>`.
 
@@ -133,7 +140,7 @@ state files. Do not write a second mock script.
 | `assert_status <n>` | Checks `RUN_STATUS`, and shows the captured output on failure |
 | `assert_contains` / `assert_not_contains <text> <needle> [msg]` | Substring checks |
 | `assert_file` / `assert_no_file <path>` | Existence checks |
-| `assert_mock_log`, `assert_no_mock_calls`, `mock_calls`, `mock_reply`, `mock_then` | Mock checks and setup (above) |
+| `assert_mock_log`, `assert_no_mock_calls`, `mock_calls`, `mock_reply`, `mock_then`, `mock_sleep` | Mock checks and setup (above) |
 | `mock_missing <name>...` | Make executables unreachable, including a real one later on `PATH` (for "rclone missing" tests) |
 
 TTY behavior is tested through `run_tty`, which uses a pseudo-terminal

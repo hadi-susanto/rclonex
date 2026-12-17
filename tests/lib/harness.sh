@@ -371,6 +371,25 @@ mock_reply() {
 }
 
 ##
+# mock_sleep <key> <seconds>
+#
+# Makes the reply of <key> wait first, like a long rclone run. The mock
+# creates $MOCK_STATE/<key>.started when the wait begins, and on SIGINT or
+# SIGTERM appends INT or TERM to $MOCK_STATE/<name>.signals and exits 130
+# or 143.
+#
+# Parameters:
+#   key        Mock name, optionally followed by .<word>.
+#   seconds    How long the mock waits.
+#
+mock_sleep() {
+    local key="$1"
+    local seconds="$2"
+
+    printf '%s\n' "$seconds" > "$MOCK_STATE/$key.sleep"
+}
+
+##
 # mock_stale_mount <dir>
 #
 # Makes dir look like a stale mount: listed in the sandbox mount table (with
