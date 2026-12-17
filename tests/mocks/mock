@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Generic mock, linked into each test sandbox as rclone, systemctl,
-# fusermount3, fusermount, loginctl, mountpoint, systemd-analyze, and
-# notify-send.
+# fusermount3, fusermount, loginctl, mountpoint, systemd-analyze,
+# notify-send, and journalctl.
 #
 # Every call appends "<name> <args quoted with %q>" to $MOCK_LOG. The reply
 # comes from $MOCK_STATE/<name>.<word>.{out,err,status}, where <word> is the
