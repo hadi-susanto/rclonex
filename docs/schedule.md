@@ -137,9 +137,14 @@ When a run fails, a desktop notification says which pair failed (with
 `notify-send`; without it the notice only goes to the journal). Read the
 run's output with:
 
-```text
-journalctl --user -u rclonex-documents.service
+```bash
+rclonex log documents --last
 ```
+
+`rclonex log documents` shows the last 100 lines of every run plus the
+timer's start and stop lines (see [commands](commands.md#log)). rclone logs
+only notices and errors; with `RCLONE_ARG="--verbose"` in the pair file it
+also logs what it transfers.
 
 To stop a run in progress, use `systemctl --user stop
 rclonex-<pair>.service` (or `kill` the PID that `rclonex sync <pair>`

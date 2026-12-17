@@ -22,7 +22,7 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | `docs/services.md` | User docs: mount pairs as systemd user services |
 | `docs/schedule.md` | User docs: sync pairs on systemd user timers, `SCHEDULE` values, calendar primer |
 | `docs/advanced-features.md` | User docs for advanced use: passing rclone flags with `--` and `RCLONE_ARG` |
-| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D67) |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D91) |
 
 Status: new project. This file is the design spec until the code exists. Once a
 part is implemented the source is authoritative: update this file and the
@@ -39,7 +39,8 @@ The general rules are in `AGENTS.md`. Specific to this project:
   with `XDG_*` unset, `RCLONEX_CONFIG_DIR`/`RCLONEX_UNIT_DIR`/
   `RCLONEX_LOCK_DIR` inside it, and
   mock `rclone`, `systemctl`, `fusermount3`, `fusermount`, `loginctl`,
-  `mountpoint`, `systemd-analyze`, and `notify-send` first on `PATH`.
+  `mountpoint`, `systemd-analyze`, `notify-send`, and `journalctl` first
+  on `PATH`.
 
 ## Layout
 
@@ -61,6 +62,7 @@ cmd/service/<action>.sh  # one sub-command per action (enable, disable, ...)
 cmd/schedule.sh          # router: enable | disable | status | restart | ready | notify
 cmd/schedule/<action>.sh # one sub-command per action
 cmd/check.sh             # doctor: rclone, fuse, remotes, linger, stale units
+cmd/log.sh               # journalctl --user for a pair's units
 lib/log.sh  lib/color.sh
 lib/prompt.sh            # console prompts (read): ask_text, ask_confirm, ask_choice
 lib/rclone.sh            # detection, version, remote existence/reachability
@@ -108,6 +110,7 @@ tests/fixtures/          # fixture test files for the runner's own tests
 | `unmount <pair>` | `fusermount3 -u` (falls back to `fusermount -u`) on LOCAL. Refuses if the pair's service owns the mount (points to `service disable`/`restart`). Clears a stale mount (below). |
 | `service enable\|disable\|status\|restart [<pair>]` | Manages `rclonex-<pair>.service` (see below). `status` without a pair lists all rclonex units; `status --porcelain` prints tab-separated rows. |
 | `schedule enable\|disable\|status\|restart [<pair>]` | Runs a sync pair on a timer (see Schedules below). `enable [--schedule S] [--on-ac-power] [--random-delay D] [-y]` saves the options in the pair file, shows the plan, asks unless `-y`. `ready <pair>` and `notify <unit>` are used only by the units. |
+| `log <pair> [-n N\|all] [-f] [--since T] [--last] [-- <journalctl args>...]` | `exec journalctl --user -u rclonex-<pair>.service -u rclonex-<pair>.timer -n 100` (D86, D87). Needs only a valid pair ID, no pair file or unit (an INFO line when neither exists). Spaced option forms only; no `--until` (D90). `--last` runs `unit_last_invocation` (the newest invocation ID in the unit's last 20 entries, D88) and queries `_SYSTEMD_INVOCATION_ID=<id> + USER_INVOCATION_ID=<id>`; no entries → INFO, exit 0; no ID → WARN and the plain query. `unit_journal_hint` and the `schedule notify` body point to `rclonex log <pair> --last` (D91). Manual runs are not covered (D89). |
 | `check [<pair>] [--offline]` | One `OK`/`WARN`/`FAIL`/`SKIP`/`INFO` line per check on stdout, summary on stderr: rclone present and version, fusermount, `flock`, pair files parse, remotes exist (`rclone listremotes`), remotes reachable (skipped with `--offline`), LOCAL usable, unit `ExecStart` path exists, orphan units without a pair, sync pairs that have a unit (D47), linger state (`loginctl show-user`). Exit 1 on any FAIL. Read-only. |
 
 Exit codes: 0 = success, 1 = failure, 2 = usage error or a confirmation that

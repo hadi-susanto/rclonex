@@ -131,10 +131,13 @@ RCLONE_ARG="--backup-dir=onedrive:Old Inbox"
 > and, for a service, to its journal, and is visible in `ps` while rclone
 > runs. Store credentials with `rclone config`.
 
+For a service or a schedule, `RCLONE_ARG="--verbose"` is recommended: rclone
+then logs what it transfers to the journal, where `rclonex log <pair>`
+shows it. Without it a successful run logs only rclonex's own lines.
+
 After editing the lines:
 
 - a mount pair with a service: `rclonex check <pair>`, then
   `rclonex service restart <pair>`; if it fails, read
-  `journalctl --user -u rclonex-<pair>` for the logged command and rclone's
-  error;
+  `rclonex log <pair> --last` for the logged command and rclone's error;
 - a sync pair: try `rclonex sync <pair> --dry-run` first.
