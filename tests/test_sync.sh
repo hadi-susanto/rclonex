@@ -602,6 +602,162 @@ test_invalid_rclone_arg_makes_the_pair_invalid() {
     assert_no_mock_calls rclone
 }
 
+test_interrupted_transfer_stops_every_pair() {
+    local status
+
+    for status in 130 143; do
+        : > "$MOCK_LOG"
+        __pair a copy-push
+        __pair b copy-push
+        __remotes
+        mock_reply rclone.copy "$status"
+
+        rclonex_run sync a b
+
+        assert_status "$status"
+        assert_contains "$RUN_STDERR" "[WARN] [a] interrupted"
+        assert_not_contains "$RUN_STDERR" "[ERR ]"
+        assert_not_contains "$(mock_calls rclone)" "od:b"
+    done
+}
+
+test_interrupted_bisync_prints_no_hints() {
+    __pair notes bisync
+    __remotes
+    mock_reply rclone.bisync 130
+
+    rclonex_run sync notes
+
+    assert_status 130
+    assert_contains "$RUN_STDERR" "[WARN] [notes] interrupted"
+    assert_not_contains "$RUN_STDERR" "--resync"
+    assert_not_contains "$RUN_STDERR" "rclone's lock"
+}
+
+test_interrupted_remote_check_stops_every_pair() {
+    __pair a copy-push
+    __pair b copy-push
+    __remotes
+    mock_reply rclone.lsf 130
+
+    rclonex_run sync a b
+
+    assert_status 130
+    assert_contains "$RUN_STDERR" "[WARN] [a] interrupted"
+    assert_not_contains "$RUN_STDERR" "unreachable"
+    assert_eq 1 "$(mock_calls rclone | grep -c lsf)" "remote checks run"
+    assert_not_contains "$(mock_calls rclone)" "rclone copy"
+}
+
+test_interrupt_after_a_failure_wins_and_stops_the_rest() {
+    __pair a copy-push
+    __pair b copy-push
+    __pair c copy-push
+    __remotes
+    mock_reply rclone.copy 1
+    mock_then rclone.copy rclone.copy 130
+
+    rclonex_run sync a b c
+
+    assert_status 130
+    assert_contains "$RUN_STDERR" "[ERR ] [a] rclone exited with status 1"
+    assert_contains "$RUN_STDERR" "[WARN] [b] interrupted"
+    assert_not_contains "$(mock_calls rclone)" "od:c"
+}
+
+# Starts `rclonex sync <pair>...` as its own process group (job control on,
+# so SIGINT is not ignored, like a terminal's foreground job), waits until
+# the mocked transfer runs, sends the signal to the target, and waits for
+# the sync. Sets __sync_status and __sync_err.
+__signal_sync() {
+    local signal="$1"
+    local target="$2"
+    shift 2
+
+    local sync_pid
+    local waited=0
+    local started
+    local elapsed
+
+    set -m
+    "$RCLONEX_REPO_DIR/rclonex" sync "$@" </dev/null >"$SANDBOX/sync.out" 2>"$SANDBOX/sync.err" &
+    sync_pid=$!
+    set +m
+
+    while [[ ! -e "$MOCK_STATE/rclone.copy.started" ]] && (( waited < 100 )); do
+        sleep 0.1
+        waited=$(( waited + 1 ))
+    done
+
+    assert_file "$MOCK_STATE/rclone.copy.started"
+
+    started="$(date +%s%N)"
+
+    if [[ "$target" == "group" ]]; then
+        kill "-$signal" -- "-$sync_pid"
+    else
+        kill "-$signal" "$sync_pid"
+    fi
+
+    __sync_status=0
+    wait "$sync_pid" || __sync_status=$?
+    elapsed=$(( ($(date +%s%N) - started) / 1000000 ))
+    __sync_err="$(cat "$SANDBOX/sync.err")"
+
+    if (( elapsed > 3000 )); then
+        __harness_fail "sync took ${elapsed}ms to stop after SIG$signal"
+
+        return 1
+    fi
+}
+
+# shellcheck disable=SC2034 # lock_acquire fills fd and holder through namerefs
+test_sigterm_to_sync_alone_stops_rclone_and_every_pair() {
+    local fd
+    local holder
+
+    __pair a copy-push
+    __pair b copy-push
+    __remotes
+    mock_sleep rclone.copy 30
+
+    __signal_sync TERM process a b
+
+    assert_eq 143 "$__sync_status" "sync exit status"
+    assert_eq TERM "$(cat "$MOCK_STATE/rclone.signals")"
+    assert_contains "$__sync_err" "[WARN] [a] interrupted"
+    assert_not_contains "$(mock_calls rclone)" "od:b"
+
+    use_lib lock
+    lock_acquire sync-a fd holder
+    lock_release "$fd"
+}
+
+test_sigint_to_the_group_stops_every_pair() {
+    __pair a copy-push
+    __pair b copy-push
+    __remotes
+    mock_sleep rclone.copy 30
+
+    __signal_sync INT group a b
+
+    assert_eq 130 "$__sync_status" "sync exit status"
+    assert_contains "$(cat "$MOCK_STATE/rclone.signals")" INT
+    assert_contains "$__sync_err" "[WARN] [a] interrupted"
+    assert_not_contains "$(mock_calls rclone)" "od:b"
+}
+
+test_sigterm_to_the_group_logs_interrupted() {
+    __pair a copy-push
+    __remotes
+    mock_sleep rclone.copy 30
+
+    __signal_sync TERM group a
+
+    assert_eq 143 "$__sync_status" "sync exit status"
+    assert_contains "$__sync_err" "[WARN] [a] interrupted"
+}
+
 main() {
     harness_main
 }
