@@ -569,7 +569,14 @@ test_notify_uses_notify_send() {
     rclonex_run schedule notify rclonex-docs.service
 
     assert_status 0
-    assert_mock_log "notify-send --app-name=rclonex rclonex:\\ sync\\ of\\ docs\\ failed See:\\ journalctl\\ --user\\ -u\\ rclonex-docs.service"
+    assert_mock_log "notify-send --app-name=rclonex rclonex:\\ sync\\ of\\ docs\\ failed See:\\ rclonex\\ log\\ docs\\ --last"
+}
+
+test_notify_for_an_unknown_unit_keeps_journalctl() {
+    rclonex_run schedule notify other.service
+
+    assert_status 0
+    assert_mock_log "notify-send --app-name=rclonex rclonex:\\ sync\\ of\\ other\\ failed See:\\ journalctl\\ --user\\ -u\\ other.service"
 }
 
 test_notify_without_notify_send_logs_and_succeeds() {
@@ -578,7 +585,7 @@ test_notify_without_notify_send_logs_and_succeeds() {
     rclonex_run schedule notify rclonex-docs.service
 
     assert_status 0
-    assert_contains "$RUN_STDERR" "[WARN] rclonex: sync of docs failed. See: journalctl --user -u rclonex-docs.service"
+    assert_contains "$RUN_STDERR" "[WARN] rclonex: sync of docs failed. See: rclonex log docs --last"
 
     mock_reply notify-send 1
     rclonex_run schedule notify rclonex-docs.service
