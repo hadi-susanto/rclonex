@@ -237,7 +237,9 @@ Validation handles rules such as:
   return 2 before doing any work.
 
 Validation never performs the operation, writes files, or prompts. Usage
-errors and unknown pairs return 2.
+errors and unknown pairs return 2. A command that runs rclone through
+`rclone_run` and sees it stopped by a signal (status 130 or 143) stops and
+returns that status (D85, `sync`).
 
 ## Main Function
 

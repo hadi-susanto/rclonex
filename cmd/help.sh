@@ -91,6 +91,7 @@ Exit codes:
   0  success
   1  failure, or a declined confirmation
   2  usage error, unknown pair, or a confirmation needed without a terminal
+  130, 143  sync was interrupted (Ctrl+C, kill)
 EOF
 }
 
@@ -199,13 +200,15 @@ directories, now empty.
 Each remote is checked first (configured and reachable), and a LOCAL that
 is a mount point is refused. A failing pair
 does not stop the others; the exit status is 1 when any pair failed.
+Ctrl+C or kill (SIGTERM) stops rclone and every remaining pair; the exit
+status is then 130 or 143.
 push, pull, move-push, and move-pull show the plan and ask for confirmation
 unless -y or --dry-run is given.
 
 A pair never syncs twice at once: each run locks the pair (flock), and a
 pair that another sync holds fails at once with that sync's PID and the
-lock file. The lock ends with the process, so the file never needs to be
-deleted. A failed bisync can also be rclone's own lock, held by another
+lock file; kill stops that sync, rclone included. The lock ends with the
+process, so the file never needs to be deleted. A failed bisync can also be rclone's own lock, held by another
 bisync of the same paths or left by an interrupted run (see rclone's
 --max-lock).
 

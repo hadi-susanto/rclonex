@@ -235,7 +235,7 @@ Use judgment based on readability rather than applying guard clauses mechanicall
 - Check failures from operations required for the command to succeed.
 - Log a useful error before returning or exiting with a non-zero status.
 - Do not log an error and then silently report success.
-- Preserve meaningful exit codes: 0 success, 1 failure, 2 usage error or a required confirmation without a terminal and without `-y`.
+- Preserve meaningful exit codes: 0 success, 1 failure, 2 usage error or a required confirmation without a terminal and without `-y`. A command interrupted while rclone runs (rclone exits 130 or 143) returns that status (D85).
 - Optional operations may log a warning and continue when their failure does not invalidate the result.
 
 ## Shell Script Structure
