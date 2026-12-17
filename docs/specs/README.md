@@ -24,6 +24,7 @@ spec into shippable steps and fill in the details it leaves open.
 | 12a | `feature/sync-lock` | [12a-sync-lock.md](12a-sync-lock.md) | 11 |
 | 12b | `feature/schedule` | [12b-schedule.md](12b-schedule.md) | 12a |
 | 12c | `fix/sync-interrupt` | [12c-sync-interrupt.md](12c-sync-interrupt.md) | 12b |
+| 13 | `feature/log` | [13-log.md](13-log.md) | 12b |
 
 ## Rules for every branch
 
@@ -153,3 +154,9 @@ that introduces them. Confirmed ones are marked.
 | D83 | **Confirmed.** `docs/schedule.md` is the user page, with an `OnCalendar` primer and a cron table. | 12b |
 | D84 | **Confirmed.** `rclonex.conf` may set `SCHEDULE_AC_POWER` and `SCHEDULE_RANDOM_DELAY` as defaults; `SCHEDULE_RANDOM_DELAY=0` means none, so a pair can opt out. `edit --global` lists the schedules to restart. | 12b |
 | D85 | **Confirmed.** rclone exit 130 (SIGINT) or 143 (SIGTERM), from the transfer or the remote check, means interrupted: `sync` warns, runs no further pair, and exits with that status. `rclone_run` runs rclone under a function-scoped trap that forwards SIGTERM (not SIGINT, which the terminal already delivers; a second signal right after the first kills rclone before it cleans up), so `kill <holder>` stops rclone too. Schedule units get `KillMode=mixed`, so rclone gets `systemctl stop`'s SIGTERM once. | 12c |
+| D86 | **Confirmed.** `rclonex log <pair>` runs `exec journalctl --user` for the pair's units; the pager, follow, and exit status are journalctl's. | 13 |
+| D87 | **Confirmed.** It always queries `rclonex-<pair>.service` and `rclonex-<pair>.timer` (not the notify instance) and needs only a valid pair ID, so past runs stay readable after `disable`/`remove`; an INFO line when there is neither a pair file nor a unit. | 13 |
+| D88 | **Confirmed.** `--last` shows the latest service run by the newest invocation ID (`_SYSTEMD_INVOCATION_ID`/`USER_INVOCATION_ID`) in the unit's last 20 entries, a skipped run included; no ID → WARN and the plain query. Not `systemctl show` (empty after reboot) or `--invocation=` (systemd 257). | 13 |
+| D89 | **Confirmed.** Manual runs are not covered; no severity levels; the docs recommend `RCLONE_ARG="--verbose"` for units. | 13 |
+| D90 | **Confirmed.** Options `-n/--lines` (default 100, or `all`), `-f/--follow`, `--since`, `--last`, and `--` passthrough, unchecked; spaced forms only, no `--until`. | 13 |
+| D91 | **Confirmed.** `unit_journal_hint` and the `schedule notify` body point to `rclonex log <pair> --last`. | 13 |
