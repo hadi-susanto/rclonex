@@ -24,6 +24,71 @@ rclone_available() {
 }
 
 ##
+# rclone_run <arg>...
+#
+# Runs rclone and waits for it, passing SIGTERM on to it (D85), so
+# `kill <pid>` on the calling script stops rclone too instead of leaving it
+# running as an orphan. SIGINT is not passed on: Ctrl+C already reaches
+# rclone from the terminal, and a second signal right after the first can
+# kill rclone before it cleans up. Both are trapped, so the script survives
+# and gets rclone's status. rclone runs as a background child, because Bash
+# cannot run a trap while it waits for a foreground one; it gets SIGINT
+# back (background children start with it ignored), stays in the caller's
+# process group, and keeps the caller's stdin. The caller's INT/TERM traps
+# are restored before returning.
+#
+# Parameters:
+#   arg    rclone arguments, passed unchanged.
+#
+# Returns:
+#   rclone's exit status: 130 or 143 when SIGINT or SIGTERM stopped it.
+#
+rclone_run() {
+    local __rclone_run_pid=""
+    local __rclone_run_caught=0
+    local saved_traps
+    local status=0
+    local final_status=0
+
+    saved_traps="$(trap -p INT TERM)"
+    trap '__rclone_run_caught=1' INT
+    trap '__rclone_run_caught=1; [[ -z "$__rclone_run_pid" ]] || kill -TERM "$__rclone_run_pid" 2>/dev/null || true' TERM
+
+    ( trap - INT QUIT; exec rclone "$@" ) <&0 &
+    __rclone_run_pid=$!
+
+    # A trapped signal ends `wait` early while rclone still cleans up, so
+    # wait again until rclone itself has exited.
+    while true; do
+        __rclone_run_caught=0
+        status=0
+        wait "$__rclone_run_pid" || status=$?
+
+        if (( ! __rclone_run_caught )); then
+            break
+        fi
+
+        if ! kill -0 "$__rclone_run_pid" 2>/dev/null; then
+            # Gone: collect its status, unless the wait above already did
+            # (the signal came just after it returned; 127 = nothing left).
+            final_status=0
+            wait "$__rclone_run_pid" || final_status=$?
+
+            if (( final_status != 127 )); then
+                status="$final_status"
+            fi
+
+            break
+        fi
+    done
+
+    trap - INT TERM
+    eval "$saved_traps"
+
+    return "$status"
+}
+
+##
 # rclone_version <result_name>
 #
 # Reads the rclone version, such as 1.68.2, from the first line of
@@ -114,7 +179,8 @@ rclone_remote_exists() {
 #   remote    Remote and path, such as onedrive:Documents.
 #
 # Returns:
-#   rclone's non-zero status when the remote cannot be listed.
+#   rclone's non-zero status when the remote cannot be listed: 130 or 143
+#   when SIGINT or SIGTERM stopped the check (rclone_run).
 #
 rclone_remote_reachable() {
     local remote="$1"
@@ -122,7 +188,7 @@ rclone_remote_reachable() {
 
     name="$(rclone_remote_name "$remote")"
 
-    rclone lsf --max-depth 1 --dirs-only --contimeout 15s --timeout 30s \
+    rclone_run lsf --max-depth 1 --dirs-only --contimeout 15s --timeout 30s \
         --retries 1 --low-level-retries 1 "$name:" > /dev/null 2>&1
 }
 

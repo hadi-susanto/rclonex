@@ -301,7 +301,8 @@ __unit_schedule_service_content() {
     printf '%s\n' "" "[Service]" "Type=oneshot" \
         "ExecCondition=$exec schedule ready $pair" \
         "ExecStart=$exec sync $pair -y" \
-        "SuccessExitStatus=130 143"
+        "SuccessExitStatus=130 143" \
+        "KillMode=mixed"
 }
 
 # The timer of a pair's schedule (D70).

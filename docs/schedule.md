@@ -46,7 +46,8 @@ rewrites only what changed.
 
 - **`schedule restart <pair>`** rebuilds the units from the pair file and
   restarts the timer. Run it after you change a `SCHEDULE*` key with
-  `rclonex edit`. A sync that is running is not stopped.
+  `rclonex edit`, or after an rclonex update changes the units (`check`
+  reports units that differ). A sync that is running is not stopped.
 - **`schedule disable <pair>`** stops the timer and deletes both units; a
   sync that is running finishes. The `SCHEDULE*` keys stay in the pair
   file, so `schedule enable <pair>` brings the schedule back.
@@ -139,6 +140,14 @@ run's output with:
 ```text
 journalctl --user -u rclonex-documents.service
 ```
+
+To stop a run in progress, use `systemctl --user stop
+rclonex-<pair>.service` (or `kill` the PID that `rclonex sync <pair>`
+reports as holding the lock). rclone gets the signal once, cleans up, and
+the run ends as `interrupted` without a failure notice. Units written by an
+older rclonex lack `KillMode=mixed` (`check` reports them as different from
+the pair file); run `schedule restart <pair>` once so a stop lets rclone
+clean up.
 
 `rclonex check` reports invalid `SCHEDULE` values, units that differ from
 the pair file (run `schedule restart`), units whose rclonex path is gone

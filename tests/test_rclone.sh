@@ -275,6 +275,86 @@ test_command_line_quotes_for_the_shell() {
     assert_eq "rclone" "$line"
 }
 
+test_run_passes_arguments_and_returns_the_status() {
+    use_lib rclone
+    mock_reply rclone.copy 7 "out" "err"
+
+    run_cmd rclone_run copy "/a b" od:x
+
+    assert_status 7
+    assert_eq "out" "$RUN_STDOUT"
+    assert_eq "err" "$RUN_STDERR"
+    assert_mock_log 'rclone copy /a\ b od:x'
+}
+
+test_run_restores_the_callers_traps() {
+    local before
+
+    use_lib rclone
+    trap 'echo caller-int' INT
+    before="$(trap -p INT TERM)"
+
+    rclone_run lsf od:
+
+    assert_eq "$before" "$(trap -p INT TERM)"
+    trap - INT
+
+    rclone_run lsf od:
+
+    assert_eq "" "$(trap -p INT TERM)"
+}
+
+test_run_returns_rclones_status_after_a_forwarded_sigterm() {
+    local status=0
+    local self="$BASHPID"
+
+    use_lib rclone
+    mock_sleep rclone.copy 30
+
+    (
+        while [[ ! -e "$MOCK_STATE/rclone.copy.started" ]]; do
+            sleep 0.05
+        done
+
+        kill -TERM "$self"
+    ) &
+
+    rclone_run copy a b || status=$?
+
+    assert_eq 143 "$status" "rclone_run status"
+    assert_eq TERM "$(cat "$MOCK_STATE/rclone.signals")"
+}
+
+test_run_does_not_pass_sigint_on() {
+    local status=0
+    local self="$BASHPID"
+
+    use_lib rclone
+    mock_sleep rclone.copy 1
+
+    (
+        while [[ ! -e "$MOCK_STATE/rclone.copy.started" ]]; do
+            sleep 0.05
+        done
+
+        kill -INT "$self"
+    ) &
+
+    rclone_run copy a b || status=$?
+
+    assert_eq 0 "$status" "rclone_run status"
+    assert_no_file "$MOCK_STATE/rclone.signals"
+}
+
+test_reachable_returns_the_interrupt_status() {
+    use_lib rclone
+    mock_reply rclone.lsf 130
+
+    run_cmd rclone_remote_reachable "od:"
+
+    assert_status 130
+}
+
 main() {
     harness_main
 }

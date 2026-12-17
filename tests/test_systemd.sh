@@ -323,7 +323,8 @@ OnFailure=rclonex-notify@%n.service
 Type=oneshot
 ExecCondition="/opt/my rclonex/rclonex" schedule ready docs
 ExecStart="/opt/my rclonex/rclonex" sync docs -y
-SuccessExitStatus=130 143' "$(cat "$(__unit docs)")"
+SuccessExitStatus=130 143
+KillMode=mixed' "$(cat "$(__unit docs)")"
     assert_eq '# Managed by rclonex
 # Kind: schedule
 [Unit]

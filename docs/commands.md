@@ -2,7 +2,8 @@
 
 Every command accepts `-h`/`--help`, and `rclonex help <command>` shows the
 same text. Exit codes: `0` success, `1` failure or a declined confirmation,
-`2` usage error, unknown pair, or a confirmation needed without a terminal.
+`2` usage error, unknown pair, or a confirmation needed without a terminal,
+and `130`/`143` when `sync` is interrupted.
 `-y`/`--yes` skips confirmations.
 
 | Command | Does |
@@ -131,7 +132,10 @@ rclonex sync documents -- -v
 source's directories, now empty.
 
 Each remote is checked first (configured and reachable). A failing pair does
-not stop the others, and the exit status is 1 when any pair failed. `push`,
+not stop the others, and the exit status is 1 when any pair failed. An
+interrupt does: Ctrl+C or `kill` (SIGTERM) stops rclone, logs
+`[WARN] [<pair>] interrupted`, runs no further pair, and exits 130 (Ctrl+C)
+or 143 (SIGTERM), even when an earlier pair failed. `push`,
 `pull`, `move-push`, and `move-pull` show the plan and ask for confirmation
 unless `-y` or `--dry-run` is given. `--resync` is only allowed when every pair is `bisync`, and it is
 never added for you.
@@ -144,7 +148,8 @@ the holder's PID and the lock file, and the other pairs still run:
 [ERR ] [documents] already syncing (PID 4242, lock /run/user/1000/rclonex/sync-documents.lock); wait for it, or stop it with 'kill 4242'
 ```
 
-The lock ends with the process holding it, even when that process is
+`kill <PID>` stops that sync: rclone gets the signal, cleans up, and the
+run ends. The lock ends with the process holding it, even when that process is
 killed, so the file is never in the way and never needs to be deleted.
 Lock files live in `$XDG_RUNTIME_DIR/rclonex` (`RCLONEX_LOCK_DIR` changes
 it). Two different pairs with the same LOCAL are not locked against each

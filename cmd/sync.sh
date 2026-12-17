@@ -267,8 +267,17 @@ __print_plan() {
     done
 }
 
+# Returns 0 for status 130 (SIGINT) or 143 (SIGTERM): rclone was stopped by
+# a signal, which stops the whole sync (D85).
+__interrupted() {
+    local status="$1"
+
+    (( status == 130 || status == 143 ))
+}
+
 # Syncs one pair, passing its RCLONE_ARG values, then the arguments after
-# "--", last (D57). Returns 1 when it fails; the reason is logged.
+# "--", last (D57). Returns 1 when it fails (the reason is logged),
+# and 130 or 143 when it was interrupted (D85).
 # shellcheck disable=SC2034,SC2178 # namerefs to the caller's arrays; run_args is read by name
 __sync_pair() {
     local options_name="$1"
@@ -314,7 +323,16 @@ __sync_pair() {
         return 1
     fi
 
-    if ! rclone_remote_reachable "${config[REMOTE]}"; then
+    status=0
+    rclone_remote_reachable "${config[REMOTE]}" || status=$?
+
+    if __interrupted "$status"; then
+        log_warn "[$pair] interrupted"
+
+        return "$status"
+    fi
+
+    if (( status != 0 )); then
         log_error "[$pair] remote '$name' unreachable"
 
         return 1
@@ -338,12 +356,18 @@ __sync_pair() {
     log_info "[$pair] $command_line"
 
     status=0
-    rclone "${rclone_args[@]}" || status=$?
+    rclone_run "${rclone_args[@]}" || status=$?
 
     if (( status == 0 )); then
         log_success "[$pair] $mode done"
 
         return 0
+    fi
+
+    if __interrupted "$status"; then
+        log_warn "[$pair] interrupted"
+
+        return "$status"
     fi
 
     log_error "[$pair] rclone exited with status $status"
@@ -363,7 +387,7 @@ __sync_pair() {
 
 # Runs __sync_pair while holding the pair's lock, so the same pair never
 # syncs twice at once (D68). Returns 1 when the pair is locked, cannot be
-# locked, or fails.
+# locked, or fails, and 130 or 143 when it was interrupted (D85).
 __sync_locked() {
     local options_name="$1"
     local extra_name="$2"
@@ -406,6 +430,7 @@ main() {
     local -a extra_args=()
     local pair
     local failed=0
+    local status
 
     __parse_args options args extra_args "$@" || return $?
 
@@ -433,7 +458,17 @@ main() {
     fi
 
     for pair in "${args[@]}"; do
-        __sync_locked options extra_args "$pair" || failed=1
+        status=0
+        __sync_locked options extra_args "$pair" || status=$?
+
+        # An interrupt stops every remaining pair and wins over failures.
+        if __interrupted "$status"; then
+            return "$status"
+        fi
+
+        if (( status != 0 )); then
+            failed=1
+        fi
     done
 
     if (( failed )); then
