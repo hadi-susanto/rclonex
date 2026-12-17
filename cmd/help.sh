@@ -75,6 +75,7 @@ Commands:
   service <action>    Run a mount pair as a systemd user service
   schedule <action>   Run a sync pair on a timer (systemd user timer)
   check [<pair>]      Check rclone, remotes, and pair files (read-only)
+  log <pair>          Show what the pair's service or schedule logged
   help [<command>]    Show this overview or the help of one command
 
 Run 'rclonex help <command>', 'rclonex <command> help', or
@@ -371,8 +372,8 @@ rclonex.conf (rclonex edit --global); a pair's own value wins.
 
 A run is skipped, without a failure notice, while the remote is unreachable
 or another sync of the pair is running. A failed run shows a desktop
-notification (notify-send) and is logged in 'journalctl --user -u
-rclonex-<pair>'. A missed run happens once at the next login. The first run
+notification (notify-send); 'rclonex log <pair> --last' shows what the
+run logged. A missed run happens once at the next login. The first run
 of a bisync pair needs 'rclonex sync <pair> --resync'. See docs/schedule.md.
 
 Used by the units:
@@ -414,6 +415,38 @@ Exits 1 when any check fails.
 Examples:
   rclonex check
   rclonex check documents --offline
+EOF
+}
+
+__help_log() {
+    cat <<'EOF'
+Usage: rclonex log <pair> [options] [-- <journalctl args>...]
+
+Show what the pair's systemd units logged: its mount service, or its
+scheduled syncs and timer. Runs journalctl --user. Manual runs in a
+terminal are not in the journal. Works after the pair or its units are
+removed, as long as the journal still has the lines.
+
+Options:
+  -n, --lines N    Show the last N lines (default 100, or all)
+  -f, --follow     Keep printing new lines
+      --since T    Start at T (journalctl time: today, -1h, '2026-12-16 08:00')
+      --last       Only the latest run of the service, a skipped one
+                   included (with -f, a new run is not followed)
+  -h, --help       Show this help
+
+Arguments after -- go to journalctl unchanged.
+Tip: RCLONE_ARG="--verbose" in the pair file makes rclone log what it does.
+
+Exit codes: journalctl's status; 1 when journalctl is missing or --last
+cannot read the journal; 2 on a usage error.
+
+Examples:
+  rclonex log docs
+  rclonex log docs --last
+  rclonex log photos -f
+  rclonex log docs --since today
+  rclonex log docs -- -o cat --no-pager
 EOF
 }
 
@@ -512,6 +545,10 @@ main() {
 
         unmount)
             __help_unmount
+            ;;
+
+        log)
+            __help_log
             ;;
 
         *)
