@@ -454,6 +454,58 @@ test_systemd_version() {
     assert_eq "" "$version"
 }
 
+test_last_invocation_reads_the_newest_id() {
+    local id=""
+    local old=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    local process=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    local manager=cccccccccccccccccccccccccccccccc
+
+    use_lib systemd
+
+    mock_reply journalctl.rclonex-docs.service 0 \
+        "__CURSOR=s1"$'\n'"_SYSTEMD_INVOCATION_ID=$old"$'\n\n'"__CURSOR=s2"$'\n'"_SYSTEMD_INVOCATION_ID=$process"$'\n'
+    unit_last_invocation docs id
+    assert_eq "$process" "$id"
+    assert_mock_log "journalctl --user -u rclonex-docs.service -n 20 -o export --output-fields=_SYSTEMD_INVOCATION_ID\\,USER_INVOCATION_ID --no-pager"
+
+    # A manager line: USER_INVOCATION_ID wins over the manager's own ID.
+    mock_reply journalctl.rclonex-docs.service 0 \
+        "__CURSOR=s1"$'\n'"_SYSTEMD_INVOCATION_ID=$old"$'\n'"USER_INVOCATION_ID=$manager"$'\n'
+    unit_last_invocation docs id
+    assert_eq "$manager" "$id"
+
+    # The newest entry has no ID: the one before it is used.
+    mock_reply journalctl.rclonex-docs.service 0 \
+        "__CURSOR=s1"$'\n'"USER_INVOCATION_ID=$manager"$'\n\n'"__CURSOR=s2"$'\n'"MESSAGE=x"$'\n'
+    unit_last_invocation docs id
+    assert_eq "$manager" "$id"
+}
+
+test_last_invocation_statuses() {
+    local id="unchanged"
+
+    use_lib systemd
+
+    run_cmd unit_last_invocation docs id
+    assert_status 2
+
+    mock_reply journalctl.rclonex-docs.service 0 $'__CURSOR=s1\n_SYSTEMD_INVOCATION_ID=not-hex\n\n__CURSOR=s2\n'
+    run_cmd unit_last_invocation docs id
+    assert_status 3
+
+    mock_reply journalctl.rclonex-docs.service 1
+    run_cmd unit_last_invocation docs id
+    assert_status 1
+    assert_eq unchanged "$id"
+}
+
+test_journal_hint_points_to_log() {
+    use_lib systemd
+
+    run_cmd unit_journal_hint docs
+    assert_eq "[INFO] [docs] see 'rclonex log docs --last' for details" "$RUN_STDERR"
+}
+
 main() {
     harness_main
 }

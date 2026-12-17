@@ -396,7 +396,7 @@ test_failed_enable_points_to_the_journal() {
 
     assert_status 1
     assert_contains "$RUN_STDERR" "enable --now rclonex-docs.timer failed"
-    assert_contains "$RUN_STDERR" "journalctl --user -u rclonex-docs.service"
+    assert_contains "$RUN_STDERR" "rclonex log docs --last"
 }
 
 # --- disable and restart ---------------------------------------------------

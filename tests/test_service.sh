@@ -157,7 +157,7 @@ test_failed_enable_points_to_the_journal() {
     rclonex_run service enable photos
 
     assert_status 1
-    assert_contains "$RUN_STDERR" "journalctl --user -u rclonex-photos.service"
+    assert_contains "$RUN_STDERR" "rclonex log photos --last"
 }
 
 test_re_enable_unchanged_active_unit_writes_nothing() {
@@ -250,7 +250,7 @@ test_failed_stop_keeps_the_unit() {
     assert_status 1
     assert_file "$(__unit photos)"
     assert_contains "$RUN_STDERR" "the unit is kept"
-    assert_contains "$RUN_STDERR" "journalctl --user -u rclonex-photos.service"
+    assert_contains "$RUN_STDERR" "rclonex log photos --last"
 }
 
 test_disable_without_unit_is_success() {
@@ -279,7 +279,7 @@ test_restart() {
     mock_reply systemctl.restart 1
     rclonex_run service restart photos
     assert_status 1
-    assert_contains "$RUN_STDERR" "journalctl --user -u rclonex-photos.service"
+    assert_contains "$RUN_STDERR" "rclonex log photos --last"
 }
 
 test_restart_refuses_a_pair_that_became_invalid() {

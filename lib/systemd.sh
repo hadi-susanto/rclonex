@@ -927,7 +927,79 @@ unit_require_manager() {
 unit_journal_hint() {
     local pair="$1"
 
-    log_info "[$pair] see 'journalctl --user -u $(unit_name "$pair")' for details"
+    log_info "[$pair] see 'rclonex log $pair --last' for details"
+}
+
+##
+# unit_last_invocation <pair> <result_name>
+#
+# Finds the invocation ID of the latest run of rclonex-<pair>.service in
+# the journal (D88): the newest of its last 20 entries that has one. The
+# unit's own processes log it as _SYSTEMD_INVOCATION_ID, the manager's
+# Starting/Finished lines as USER_INVOCATION_ID; the latter wins in an
+# entry that has both (there the former is the manager's own).
+#
+# Parameters:
+#   pair           Pair ID.
+#   result_name    Name of the variable that receives the 32-digit hex ID.
+#
+# Returns:
+#   1 when journalctl fails.
+#   2 when the unit has no journal entries.
+#   3 when none of its last 20 entries has an invocation ID.
+#
+# shellcheck disable=SC2034 # invocation_ref writes to the caller's variable
+unit_last_invocation() {
+    local pair="$1"
+    local result_name="$2"
+    local -n invocation_ref="$result_name"
+    local export_output
+    local line
+    local found=""
+    local entry_process=""
+    local entry_manager=""
+    local entries=0
+    local in_entry=0
+
+    export_output="$(journalctl --user -u "$(unit_name "$pair")" -n 20 -o export \
+        --output-fields=_SYSTEMD_INVOCATION_ID,USER_INVOCATION_ID --no-pager 2>/dev/null)" \
+        || return 1
+
+    # Entries are oldest first, separated by blank lines; a trailing blank
+    # line closes the last one.
+    while IFS= read -r line; do
+        if [[ -z "$line" ]]; then
+            if (( in_entry )) && [[ -n "${entry_manager:-$entry_process}" ]]; then
+                found="${entry_manager:-$entry_process}"
+            fi
+
+            in_entry=0
+            entry_process=""
+            entry_manager=""
+            continue
+        fi
+
+        if (( ! in_entry )); then
+            in_entry=1
+            entries=$(( entries + 1 ))
+        fi
+
+        if [[ "$line" =~ ^_SYSTEMD_INVOCATION_ID=([0-9a-f]{32})$ ]]; then
+            entry_process="${BASH_REMATCH[1]}"
+        elif [[ "$line" =~ ^USER_INVOCATION_ID=([0-9a-f]{32})$ ]]; then
+            entry_manager="${BASH_REMATCH[1]}"
+        fi
+    done <<< "$export_output"$'\n'
+
+    if (( entries == 0 )); then
+        return 2
+    fi
+
+    if [[ -z "$found" ]]; then
+        return 3
+    fi
+
+    invocation_ref="$found"
 }
 
 ##
