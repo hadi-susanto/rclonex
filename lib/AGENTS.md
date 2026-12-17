@@ -21,7 +21,9 @@ tools recognize it, even though it is only ever sourced:
 
 Libraries must not enable strict mode or change shell options. Do not add
 `set -e`, `set -u`, `set -o pipefail`, `shopt`, `trap`, or `IFS` changes at
-file scope. The calling script owns the shell's execution mode.
+file scope. The calling script owns the shell's execution mode. The one
+exception is `rclone_run` in `rclone.sh`: it sets INT/TERM traps while
+rclone runs and restores the caller's traps before returning (D85).
 
 ## Strict-Mode Compatibility
 
