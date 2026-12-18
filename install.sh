@@ -5,7 +5,8 @@ set -euo pipefail
 #   curl -fsSL https://raw.githubusercontent.com/hadi-susanto/rclonex/main/install.sh | bash
 #   curl -fsSL https://raw.githubusercontent.com/hadi-susanto/rclonex/main/install.sh | bash -s -- --force
 # It clones the repository into ./rclonex (or --dir), or fast-forwards an
-# existing clone there, then links rclonex into ~/.local/bin. Inside a clone,
+# existing clone there, then links rclonex into ~/.local/bin and its bash
+# completion into bash-completion's user directory. Inside a clone,
 # ./install.sh uses that clone instead.
 #
 # It runs before the repository exists, so it sources nothing from lib/ and
@@ -116,10 +117,14 @@ Options:
                   the repository's default branch)
   --bin-dir DIR   Where to create the rclonex link
                   (default: $RCLONEX_BIN_DIR, else ~/.local/bin)
-  --force         Replace a file or a foreign link at the link path
-  --uninstall     Remove the link if it points to an rclonex clone
+  --force         Replace a file or a foreign link at the link paths
+  --uninstall     Remove the links if they point to an rclonex clone
                   (the clone, config, and services are kept)
   -h, --help      Show this help
+
+Bash completion is linked into
+${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-~/.local/share}/bash-completion}/completions;
+for zsh, add the clone's completion directory to fpath in ~/.zshrc.
 EOF
 }
 
@@ -221,6 +226,11 @@ __local_repo() {
 
 __config_dir() {
     printf '%s\n' "${RCLONEX_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rclonex}"
+}
+
+# The directory bash-completion v2 loads user completions from on demand.
+__completion_dir() {
+    printf '%s\n' "${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion}/completions"
 }
 
 __unit_dir() {
@@ -405,6 +415,96 @@ __place_link() {
     __log_warn "Replaced $link ($current)"
 }
 
+# Links the bash completion into bash-completion's user directory and prints
+# the zsh setup line (D100). Completion is optional, so every problem here is
+# a warning and the install still succeeds.
+__install_completion() {
+    local repo="$1"
+    local force="$2"
+    local target
+    local dir
+    local link
+    local current=""
+    local bash_completion="${RCLONEX_BASH_COMPLETION_FILE:-/usr/share/bash-completion/bash_completion}"
+
+    target="$(readlink -f -- "$repo/completion/rclonex.bash" || true)"
+
+    if [[ -z "$target" || ! -f "$target" ]]; then
+        __log_warn "$repo/completion/rclonex.bash not found; Tab completion is not installed"
+
+        return 0
+    fi
+
+    dir="$(__completion_dir)"
+    link="$dir/rclonex"
+
+    if [[ -L "$link" && "$(readlink -f -- "$link" || true)" == "$target" ]]; then
+        __log_info "bash completion already installed: $link"
+    elif [[ -d "$link" && ! -L "$link" ]]; then
+        __log_warn "$link is a directory; bash completion is not installed"
+    elif [[ ! -e "$link" && ! -L "$link" ]]; then
+        if mkdir -p -- "$dir" && ln -s -- "$target" "$link"; then
+            __log_success "Installed bash completion $link -> $target"
+        else
+            __log_warn "Cannot create $link; bash completion is not installed"
+        fi
+    else
+        if [[ -L "$link" ]]; then
+            current="a link to $(readlink -- "$link")"
+        else
+            current="a file"
+        fi
+
+        if (( ! force )); then
+            __log_warn "$link already exists ($current); pass --force to replace it with rclonex's bash completion"
+        elif ln -sfn -- "$target" "$link"; then
+            __log_warn "Replaced $link ($current) with rclonex's bash completion"
+        else
+            __log_warn "Cannot replace $link; bash completion is not installed"
+        fi
+    fi
+
+    if [[ ! -f "$bash_completion" ]]; then
+        __log_warn "bash-completion not found; install the bash-completion package, or add this line to ~/.bashrc:"
+        __log_warn "  source $target"
+    fi
+
+    __log_info "zsh: add fpath=($(dirname -- "$target") \$fpath) before compinit in ~/.zshrc"
+}
+
+# Removes the bash completion link when it points into the local clone or
+# any rclonex clone, like the rclonex link (D32, D100).
+__uninstall_completion() {
+    local local_repo="$1"
+    local link
+    local resolved
+    local repo
+
+    link="$(__completion_dir)/rclonex"
+
+    if [[ ! -e "$link" && ! -L "$link" ]]; then
+        return 0
+    fi
+
+    resolved="$(readlink -f -- "$link" || true)"
+    repo="$(dirname -- "$(dirname -- "$resolved")")"
+
+    if [[ ! -L "$link" || "$resolved" != */completion/rclonex.bash ]] \
+        || { [[ "$repo" != "$local_repo" ]] && ! __is_rclonex_clone "$repo"; }; then
+        __log_warn "$link does not point into an rclonex clone; not removing it"
+
+        return 0
+    fi
+
+    if ! rm -- "$link"; then
+        __log_warn "Cannot remove $link"
+
+        return 0
+    fi
+
+    __log_success "Removed $link"
+}
+
 __check_tools() {
     local bin_dir="$1"
 
@@ -451,6 +551,7 @@ __install() {
     fi
 
     __place_link "$link" "$target" "$force" || return 1
+    __install_completion "$(dirname -- "$target")" "$force"
 
     config_dir="$(__config_dir)"
 
@@ -479,6 +580,8 @@ __uninstall() {
     local -a schedules=()
     local pair
     local config_dir
+
+    __uninstall_completion "$local_repo"
 
     if [[ ! -e "$link" && ! -L "$link" ]]; then
         __log_info "Not installed: $link does not exist"
@@ -519,6 +622,7 @@ __uninstall() {
     fi
 
     __log_info "The clone is kept; to delete it: rm -r $repo"
+    __log_info "If ~/.zshrc adds $repo/completion to fpath, remove that line"
     config_dir="$(__config_dir)"
 
     if [[ -d "$config_dir" ]]; then

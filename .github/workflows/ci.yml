@@ -29,9 +29,13 @@ jobs:
         run: |
           shellcheck --version
           shellcheck -x \
-            rclonex install.sh cmd/*.sh cmd/*/*.sh lib/*.sh \
+            rclonex install.sh cmd/*.sh cmd/*/*.sh lib/*.sh completion/rclonex.bash \
             tests/run.sh tests/lib/*.sh tests/mocks/mock \
             tests/test_*.sh tests/fixtures/*.sh
+
+      - name: Install zsh and bash-completion
+        # tests/test_complete.sh tests the shims only when these exist.
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh bash-completion
 
       - name: Tests
         run: tests/run.sh

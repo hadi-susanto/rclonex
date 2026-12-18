@@ -25,6 +25,7 @@ spec into shippable steps and fill in the details it leaves open.
 | 12b | `feature/schedule` | [12b-schedule.md](12b-schedule.md) | 12a |
 | 12c | `fix/sync-interrupt` | [12c-sync-interrupt.md](12c-sync-interrupt.md) | 12b |
 | 13 | `feature/log` | [13-log.md](13-log.md) | 12b |
+| 14 | `feature/completion` | [14-completion.md](14-completion.md) | 13 |
 
 ## Rules for every branch
 
@@ -160,3 +161,13 @@ that introduces them. Confirmed ones are marked.
 | D89 | **Confirmed.** Manual runs are not covered; no severity levels; the docs recommend `RCLONE_ARG="--verbose"` for units. | 13 |
 | D90 | **Confirmed.** Options `-n/--lines` (default 100, or `all`), `-f/--follow`, `--since`, `--last`, and `--` passthrough, unchecked; spaced forms only, no `--until`. | 13 |
 | D91 | **Confirmed.** `unit_journal_hint` and the `schedule notify` body point to `rclonex log <pair> --last`. | 13 |
+| D92 | **Confirmed.** Bash and zsh completion through a hidden `rclonex __complete <words>...` (`cmd/complete.sh`); `completion/rclonex.bash` and `completion/_rclonex` only pass the words and apply the result, like mint-provisioner. | 14 |
+| D93 | **Confirmed.** `__complete` prints one candidate per line; a first line `@files`/`@dirs` hands path completion to the shell; candidates ending in `=` or `:` get no trailing space; always exit 0, stderr silenced. | 14 |
+| D94 | **Confirmed.** `__complete` reads only files (pairs.d, `rclonex.conf`, the unit dir); no `systemctl`, `mountpoint`, `systemd-analyze`, or network, except `rclone listremotes` for `add --remote`. | 14 |
+| D95 | **Confirmed.** Pair candidates depend on the command: sync pairs, mount pairs, unit owners (orphans included), or every pair; nothing for `add`; `unmount` does not check the mount state. | 14 |
+| D96 | **Confirmed.** Only long options (plus `--help`) are offered, each once except `edit --set`/`--unset`; `ready`, `notify`, and `__complete` are never offered. | 14 |
+| D97 | **Confirmed.** Values for enum options, paths for `--local`/`--cache-dir`/`--filter-from`, remotes for `--remote`; no paths after `--set KEY=`, no remote paths, no `RCLONE_ARG`. | 14 |
+| D98 | **Confirmed.** After `--`, `sync`/`mount`/`log` complete file names; rclone's and journalctl's options are not completed. | 14 |
+| D99 | **Confirmed.** The bash shim uses bash-completion's `_get_comp_words_by_ref -n =:`/`_filedir` when loaded, with a plain fallback; zsh uses `compadd`/`_files`; no descriptions. | 14 |
+| D100 | **Confirmed.** No `rclonex completion` command and no `eval`: `install.sh` links the bash shim into the bash-completion user dir (failures only warn), prints the zsh `fpath` line, and `--uninstall` removes the link. | 14 |
+| D101 | **Confirmed.** Tests drive `__complete` directly plus both shims (zsh only when installed; CI installs it), and a drift test matches each command's help options. | 14 |

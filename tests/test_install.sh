@@ -24,7 +24,7 @@ case "\$1" in
     clone)
         dest="\${*: -1}"
         mkdir -p "\$dest/.git"
-        cp -r "$RCLONEX_REPO_DIR/rclonex" "$RCLONEX_REPO_DIR/cmd" "$RCLONEX_REPO_DIR/lib" "\$dest/"
+        cp -r "$RCLONEX_REPO_DIR/rclonex" "$RCLONEX_REPO_DIR/cmd" "$RCLONEX_REPO_DIR/lib" "$RCLONEX_REPO_DIR/completion" "\$dest/"
         printf '%s\n' "\${*: -2:1}" > "\$dest/.git/origin"
         ;;
     -C)
@@ -65,6 +65,80 @@ test_fresh_install_creates_link_and_pairs_dir_then_is_idempotent() {
 
     assert_status 0
     assert_contains "$RUN_STDERR" "already installed"
+}
+
+test_install_links_bash_completion_and_prints_the_zsh_line() {
+    local link="$HOME/.local/share/bash-completion/completions/rclonex"
+
+    __install --bin-dir "$HOME/bin"
+
+    assert_status 0
+    assert_eq "$RCLONEX_REPO_DIR/completion/rclonex.bash" "$(readlink -- "$link")"
+    assert_contains "$RUN_STDERR" "[ OK ] Installed bash completion $link"
+    assert_contains "$RUN_STDERR" "zsh: add fpath=($RCLONEX_REPO_DIR/completion \$fpath) before compinit"
+
+    __install --bin-dir "$HOME/bin"
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "bash completion already installed: $link"
+}
+
+test_completion_dir_follows_bash_completion_user_dir_then_xdg_data_home() {
+    XDG_DATA_HOME="$HOME/data" __install --bin-dir "$HOME/bin"
+
+    assert_status 0
+    assert_file "$HOME/data/bash-completion/completions/rclonex"
+
+    BASH_COMPLETION_USER_DIR="$HOME/bc" __install --bin-dir "$HOME/bin2"
+
+    assert_status 0
+    assert_file "$HOME/bc/completions/rclonex"
+}
+
+test_foreign_completion_file_only_warns_and_force_replaces_it() {
+    local dir="$HOME/.local/share/bash-completion/completions"
+
+    mkdir -p "$dir"
+    printf 'mine\n' > "$dir/rclonex"
+
+    __install --bin-dir "$HOME/bin"
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "$dir/rclonex already exists (a file); pass --force"
+    assert_eq mine "$(cat -- "$dir/rclonex")"
+
+    __install --bin-dir "$HOME/bin" --force
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "Replaced $dir/rclonex (a file)"
+    assert_eq "$RCLONEX_REPO_DIR/completion/rclonex.bash" "$(readlink -- "$dir/rclonex")"
+}
+
+test_missing_bash_completion_package_prints_the_source_line() {
+    RCLONEX_BASH_COMPLETION_FILE="$SANDBOX/none" __install --bin-dir "$HOME/bin"
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "bash-completion not found"
+    assert_contains "$RUN_STDERR" "source $RCLONEX_REPO_DIR/completion/rclonex.bash"
+}
+
+test_uninstall_removes_the_completion_link_and_keeps_a_foreign_one() {
+    local link="$HOME/.local/share/bash-completion/completions/rclonex"
+
+    __install --bin-dir "$HOME/bin"
+    __install --bin-dir "$HOME/bin" --uninstall
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[ OK ] Removed $link"
+    assert_contains "$RUN_STDERR" "completion to fpath, remove that line"
+    assert_no_file "$link"
+
+    ln -s /nowhere/completion/rclonex.bash "$link"
+    __install --bin-dir "$HOME/bin" --uninstall
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "$link does not point into an rclonex clone"
+    assert_eq /nowhere/completion/rclonex.bash "$(readlink -- "$link")"
 }
 
 test_bin_dir_defaults_to_env_then_local_bin() {

@@ -73,8 +73,10 @@ Every test gets a fresh sandbox (`$SANDBOX`), created before it starts:
   `RCLONEX_UNIT_DIR=$HOME/.config/systemd/user`, and
   `RCLONEX_LOCK_DIR=$SANDBOX/locks`. `flock` is the real one; it only ever
   locks files in that directory.
-- `NO_COLOR`, `FORCE_COLOR`, `RCLONEX_BIN_DIR`, `VISUAL`,
-  `EDITOR`, and `RCLONEX_ROOT`/`RCLONEX_CMD`/`RCLONEX_LIB` unset.
+- `NO_COLOR`, `FORCE_COLOR`, `RCLONEX_BIN_DIR`, `BASH_COMPLETION_USER_DIR`,
+  `VISUAL`, `EDITOR`, and `RCLONEX_ROOT`/`RCLONEX_CMD`/`RCLONEX_LIB` unset.
+- `RCLONEX_BASH_COMPLETION_FILE=$SANDBOX/bash_completion`, an empty file, so
+  `install.sh` finds bash-completion whatever the host has.
 - `TERM=xterm`, so readline draws long prompts the same way in every
   terminal and in CI (with `TERM` unset or `dumb` it cuts the start of a
   prompt wider than the line).

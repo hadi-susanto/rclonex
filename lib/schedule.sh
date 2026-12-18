@@ -131,6 +131,34 @@ schedule_valid() {
 }
 
 ##
+# schedule_shorthands <result_name>
+#
+# Lists every interval shorthand schedule_to_calendar maps without
+# systemd-analyze: the minutes, then the hours, then 1d.
+#
+# Parameters:
+#   result_name    Name of the indexed array that receives the shorthands.
+#
+# shellcheck disable=SC2034 # shorthands_ref writes to the caller's array
+schedule_shorthands() {
+    local result_name="$1"
+    local -n shorthands_ref="$result_name"
+    local count
+
+    shorthands_ref=()
+
+    for count in $__SCHEDULE_MINUTES; do
+        shorthands_ref+=("${count}m")
+    done
+
+    for count in $__SCHEDULE_HOURS; do
+        shorthands_ref+=("${count}h")
+    done
+
+    shorthands_ref+=("1d")
+}
+
+##
 # schedule_next_runs <calendar> <count> <result_name>
 #
 # Lists the next runs of a calendar expression, as systemd-analyze prints

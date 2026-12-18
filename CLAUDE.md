@@ -22,7 +22,8 @@ Read the matching `AGENTS.md` before editing a script. Their rules are binding.
 | `docs/services.md` | User docs: mount pairs as systemd user services |
 | `docs/schedule.md` | User docs: sync pairs on systemd user timers, `SCHEDULE` values, calendar primer |
 | `docs/advanced-features.md` | User docs for advanced use: passing rclone flags with `--` and `RCLONE_ARG` |
-| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D91) |
+| `docs/completion.md` | User docs: bash and zsh Tab completion, setup, what is completed |
+| `docs/specs/` | Per-branch implementation specs and open decisions (D1–D101) |
 
 Status: new project. This file is the design spec until the code exists. Once a
 part is implemented the source is authoritative: update this file and the
@@ -63,6 +64,9 @@ cmd/schedule.sh          # router: enable | disable | status | restart | ready |
 cmd/schedule/<action>.sh # one sub-command per action
 cmd/check.sh             # doctor: rclone, fuse, remotes, linger, stale units
 cmd/log.sh               # journalctl --user for a pair's units
+cmd/complete.sh          # hidden `__complete`: Tab completion candidates
+completion/rclonex.bash  # bash shim (linked by install.sh)
+completion/_rclonex      # zsh shim (fpath)
 lib/log.sh  lib/color.sh
 lib/prompt.sh            # console prompts (read): ask_text, ask_confirm, ask_choice
 lib/rclone.sh            # detection, version, remote existence/reachability
@@ -92,7 +96,8 @@ tests/fixtures/          # fixture test files for the runner's own tests
   defaults to `help`. A leading option other than `-h`/`--help` is an error.
   It passes the remaining arguments through unchanged. The `case` statement
   `exec`s `bash "$RCLONEX_CMD/<command>.sh"`, and paths are never built from
-  user input. These help forms all work: `help <cmd>`, `<cmd> help`,
+  user input. The hidden `__complete` routes to `cmd/complete.sh` and is
+  not in `help`. These help forms all work: `help <cmd>`, `<cmd> help`,
   `<cmd> -h`, `<cmd> --help`.
 - Each `cmd/*.sh` is an executable-style script with its own `__parse_args`
   and `main`. Scripts source what they need from `$RCLONEX_LIB`.
@@ -116,6 +121,30 @@ tests/fixtures/          # fixture test files for the runner's own tests
 Exit codes: 0 = success, 1 = failure, 2 = usage error or a confirmation that
 is needed with no TTY and no `-y`; `sync` exits 130/143 when interrupted
 (D85). Every command accepts `-h`/`--help`.
+
+## Completion
+
+Spec: `docs/specs/14-completion.md` (D92–D101). User docs:
+`docs/completion.md`.
+
+- `rclonex __complete <words>...` gets the words after `rclonex` up to the
+  one being completed and prints its candidates, one per line, or a single
+  `@files`/`@dirs` line for the shell's own path completion. Candidates
+  ending in `=` or `:` get no trailing space. It always exits 0, silences
+  stderr, and reads only files (pairs.d, `rclonex.conf`, the unit dir);
+  only `add --remote` runs `rclone listremotes`.
+- Pairs depend on the command: sync pairs (`sync`, `schedule enable`),
+  mount pairs (`mount`, `unmount`, `service enable`), unit owners with
+  orphans (other `service`/`schedule` actions), every pair (`edit`,
+  `remove`, `check`; `log` adds unit-only names), nothing for `add`. Only
+  long options are offered, once each except `edit --set`/`--unset`. The
+  option tables in `cmd/complete.sh` must match each command's help
+  (`tests/test_complete.sh` checks it); a new option goes in both.
+- `completion/rclonex.bash` and `completion/_rclonex` only call
+  `__complete`, always on the `rclonex` found on `PATH`, never the typed
+  word (Tab on `./rclonex` must not run an untrusted file). The bash shim uses bash-completion's
+  `_get_comp_words_by_ref -n =:` and `_filedir` when loaded. There is no
+  `rclonex completion` command and no `eval` (D100).
 
 ## Configuration
 
@@ -285,12 +314,18 @@ Options: `[--dir DIR] [--branch B] [--bin-dir DIR] [--force] [--uninstall]`.
   `--dir` and `--bin-dir` are made absolute first (D25).
   An existing file or link is replaced only with `--force`, or when the link
   already points to this clone.
+- It links `<clone>/completion/rclonex.bash` to
+  `${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-~/.local/share}/bash-completion}/completions/rclonex`
+  with the same `--force` rule, but every problem there only warns; it warns
+  when bash-completion is missing (`RCLONEX_BASH_COMPLETION_FILE` overrides
+  its path in tests) and prints the zsh `fpath` line. It never edits rc
+  files (D100).
 - It creates the config dir and an empty `pairs.d/` if missing, and never
   touches existing config.
 - It warns, without failing, when the bin dir is not on `PATH` or when
   `rclone` or `fusermount3`/`fusermount` is missing.
-- `--uninstall` removes the link only if it points into an rclonex clone
-  (D32). It never deletes the clone, config, or units, but prints how to
+- `--uninstall` removes the link, and the completion link, only if it
+  points into an rclonex clone (D32). It never deletes the clone, config, or units, but prints how to
   remove them (`service disable` or `schedule disable`, then the clone and
   the config dir).
 - It is standalone: it carries its own small log helpers and does not source

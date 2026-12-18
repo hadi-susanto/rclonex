@@ -43,9 +43,12 @@ The installer:
    `./rclonex` is left alone and the install stops.
 2. Links `rclonex` into `~/.local/bin`. An existing file, or a link to
    somewhere else, is replaced only with `--force`.
-3. Creates `~/.config/rclonex/pairs.d`. Existing config is never touched.
-4. Warns, without failing, when the bin directory is not on `PATH`, or when
-   rclone or `fusermount3` is missing.
+3. Links the bash completion into
+   `~/.local/share/bash-completion/completions`, and prints the line that
+   turns on zsh completion (see [Tab completion](docs/completion.md)).
+4. Creates `~/.config/rclonex/pairs.d`. Existing config is never touched.
+5. Warns, without failing, when the bin directory is not on `PATH`, or when
+   rclone, `fusermount3`, or the `bash-completion` package is missing.
 
 It never uses `sudo` and never installs packages. It needs `git`, and Bash 4.4
 or newer.
@@ -61,8 +64,8 @@ curl -fsSL https://raw.githubusercontent.com/hadi-susanto/rclonex/main/install.s
 | `--dir DIR` | `RCLONEX_DIR` | `./rclonex` in the current directory |
 | `--branch B` | `RCLONEX_BRANCH` | the default branch (fresh clones only) |
 | `--bin-dir DIR` | `RCLONEX_BIN_DIR` | `~/.local/bin` |
-| `--force` | | replace a file or foreign link at `<bin-dir>/rclonex` |
-| `--uninstall` | | remove the link (see below) |
+| `--force` | | replace a file or foreign link at `<bin-dir>/rclonex` or the completion link |
+| `--uninstall` | | remove the links (see below) |
 
 If the bin directory is not on `PATH`, add the line the installer prints to
 `~/.bashrc` or `~/.profile`, for example:
@@ -88,8 +91,8 @@ git clone https://github.com/hadi-susanto/rclonex.git ~/apps/rclonex
 curl -fsSL https://raw.githubusercontent.com/hadi-susanto/rclonex/main/install.sh | bash -s -- --uninstall
 ```
 
-This removes the `rclonex` link, but only when it points into an rclonex
-clone, and finds the clone through the link. The clone, your pairs, and your
+This removes the `rclonex` link and the bash completion link, but only when
+they point into an rclonex clone, and finds the clone through the link. The clone, your pairs, and your
 services are kept: the installer prints how to disable each service and the
 `rm -r` commands for the clone and the config, so you can remove them
 yourself. Disable the services before you delete the clone, since they run
@@ -133,6 +136,7 @@ rclonex service enable photos
 | [Services](docs/services.md) | Running a mount pair permanently as a systemd user service |
 | [Schedules](docs/schedule.md) | Syncing a sync pair on a timer (systemd user timers), `SCHEDULE` values, failures |
 | [Advanced features](docs/advanced-features.md) | Passing rclone flags with `--` and `RCLONE_ARG` |
+| [Tab completion](docs/completion.md) | Completing commands, options, and pairs in bash and zsh |
 
 Every command also accepts `-h`/`--help`, and `rclonex help <command>` shows
 the same text.
