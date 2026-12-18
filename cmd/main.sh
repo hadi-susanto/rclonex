@@ -52,7 +52,7 @@ main() {
 
     __parse_args options args "$@" || return $?
 
-    if [[ "${options[CMD]}" != "help" && "${args[0]:-}" == "help" ]]; then
+    if [[ "${options[CMD]}" != "help" && "${options[CMD]}" != "__complete" && "${args[0]:-}" == "help" ]]; then
         exec bash "$RCLONEX_CMD/help.sh" "${options[CMD]}"
     fi
 
@@ -63,6 +63,11 @@ main() {
 
         list | add | remove | edit | sync | mount | unmount | service | schedule | check | log)
             exec bash "$RCLONEX_CMD/${options[CMD]}.sh" "${args[@]}"
+            ;;
+
+        __complete)
+            # Hidden: Tab completion for the shims in completion/ (D92).
+            exec bash "$RCLONEX_CMD/complete.sh" "${args[@]}"
             ;;
 
         *)
