@@ -201,7 +201,7 @@ _rclonex() {
     # 1. Words: _get_comp_words_by_ref -n =: when bash-completion is
     #    loaded (keeps KEY=VALUE and remote: as one word), else
     #    COMP_WORDS/COMP_CWORD.
-    # 2. output="$("${words[0]}" __complete "${words[@]:1:cword}" 2>/dev/null)" || return 0
+    # 2. output="$(command rclonex __complete "${words[@]:1:cword}" 2>/dev/null)" || return 0
     # 3. @dirs  → _filedir -d (fallback: compopt -o filenames; compgen -d)
     #    @files → _filedir    (fallback: compopt -o filenames; compgen -f)
     #    else   → COMPREPLY from compgen -W with IFS=$'\n'
@@ -228,7 +228,7 @@ complete -F _rclonex rclonex
 #compdef rclonex
 local -a lines plain nospace
 
-lines=("${(@f)$("${words[1]}" __complete "${(@)words[2,CURRENT]}" 2>/dev/null)}")
+lines=("${(@f)$(command rclonex __complete "${(@)words[2,CURRENT]}" 2>/dev/null)}")
 lines=(${lines:#})
 
 case "${lines[1]-}" in
@@ -243,6 +243,11 @@ compadd -S '' -a nospace
 ```
 
 Zsh does not split at `=` or `:`, so no word rebuilding is needed.
+
+Both shims run `command rclonex`, the one on `PATH`, never the typed
+command word: completion is also registered for `./rclonex` and other
+paths ending in `rclonex`, and Tab there must not run a file from an
+untrusted directory before the user presses Enter.
 Descriptions (`_describe`) are out of scope for now.
 
 ## Install (D100)

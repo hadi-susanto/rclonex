@@ -255,6 +255,18 @@ test_bash_shim_without_bash_completion() {
     assert_eq "SYNC_MODE=" "$RUN_STDOUT"
 }
 
+test_bash_shim_never_runs_the_typed_command() {
+    __fixtures
+    printf '#!/bin/sh\ntouch "%s/ran"\n' "$SANDBOX" > "$SANDBOX/rclonex"
+    chmod +x "$SANDBOX/rclonex"
+
+    __bash_shim plain ./rclonex sync ''
+
+    assert_status 0
+    assert_eq $'docs\nnotes' "$RUN_STDOUT"
+    assert_no_file "$SANDBOX/ran"
+}
+
 test_bash_shim_with_bash_completion_keeps_key_value_words() {
     if [[ ! -f "$__BASH_COMPLETION" ]]; then
         printf 'skipped: %s not installed\n' "$__BASH_COMPLETION" >&2

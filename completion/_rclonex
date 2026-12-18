@@ -9,14 +9,11 @@
 # pairs, options, and values always match the installed version. This file
 # only passes it the words and hands the result to zsh (D99).
 
-local cmd="${words[1]}"
 local -a lines plain nospace
 
-if [[ "$cmd" == '~/'* ]]; then
-    cmd="$HOME/${cmd#\~/}"
-fi
-
-lines=("${(@f)$("$cmd" __complete "${(@Q)words[2,CURRENT]}" 2>/dev/null)}")
+# Always the rclonex on PATH, never the typed word: Tab on ./rclonex in an
+# untrusted directory must not run that directory's file.
+lines=("${(@f)$(command rclonex __complete "${(@Q)words[2,CURRENT]}" 2>/dev/null)}")
 lines=(${lines:#})
 
 case "${lines[1]-}" in

@@ -14,7 +14,6 @@ _rclonex() {
     local cur=""
     local -a words=()
     local cword=0
-    local cmd
     local output
     local line
     local breaks=""
@@ -31,13 +30,10 @@ _rclonex() {
     fi
 
     COMPREPLY=()
-    cmd="${words[0]}"
 
-    if [[ "$cmd" == \~/* ]]; then
-        cmd="$HOME/${cmd#\~/}"
-    fi
-
-    output="$("$cmd" __complete "${words[@]:1:cword}" 2>/dev/null)" || return 0
+    # Always the rclonex on PATH, never the typed word: Tab on ./rclonex in
+    # an untrusted directory must not run that directory's file.
+    output="$(command rclonex __complete "${words[@]:1:cword}" 2>/dev/null)" || return 0
 
     case "$output" in
         @dirs)

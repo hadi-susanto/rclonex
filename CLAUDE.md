@@ -141,7 +141,8 @@ Spec: `docs/specs/14-completion.md` (D92–D101). User docs:
   option tables in `cmd/complete.sh` must match each command's help
   (`tests/test_complete.sh` checks it); a new option goes in both.
 - `completion/rclonex.bash` and `completion/_rclonex` only call
-  `__complete`. The bash shim uses bash-completion's
+  `__complete`, always on the `rclonex` found on `PATH`, never the typed
+  word (Tab on `./rclonex` must not run an untrusted file). The bash shim uses bash-completion's
   `_get_comp_words_by_ref -n =:` and `_filedir` when loaded. There is no
   `rclonex completion` command and no `eval` (D100).
 
