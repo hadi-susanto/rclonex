@@ -557,7 +557,7 @@ __harness_enter_sandbox() {
     export MOCK_STATE="$SANDBOX/mock"
 
     unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR
-    unset NO_COLOR FORCE_COLOR RCLONEX_BIN_DIR VISUAL EDITOR
+    unset NO_COLOR FORCE_COLOR RCLONEX_BIN_DIR VISUAL EDITOR BASH_COMPLETION_USER_DIR
     unset RCLONEX_ROOT RCLONEX_CMD RCLONEX_LIB
 
     # run_tty's terminal has no size, so readline takes the width from TERM.
@@ -577,6 +577,11 @@ __harness_enter_sandbox() {
     printf '1\n' > "$MOCK_STATE/mountpoint.status"
     export RCLONEX_MOUNTINFO_FILE="$SANDBOX/mountinfo"
     : > "$RCLONEX_MOUNTINFO_FILE"
+
+    # install.sh checks for bash-completion here instead of under /usr/share,
+    # so the result does not depend on the host.
+    export RCLONEX_BASH_COMPLETION_FILE="$SANDBOX/bash_completion"
+    : > "$RCLONEX_BASH_COMPLETION_FILE"
 
     export PATH="$SANDBOX/bin:$PATH"
     cd -- "$SANDBOX"
